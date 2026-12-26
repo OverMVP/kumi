@@ -189,7 +189,7 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
         }
     }
 
-    watch(() => display.value, sync);
+    watch(display, sync);
     if (options?.showTime !== undefined) watch(options.showTime, syncText);
     onCleanup(() => {
         bindProgress(undefined);

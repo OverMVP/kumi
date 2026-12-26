@@ -214,7 +214,7 @@ export function bindStatePaint(this: void, scope: RuntimeScope, state: NativePai
             const failure = bindColorChannel(scope, () => {
                 const baseColor = border.read(side);
                 if (baseColor === undefined) return ok(undefined);
-                const current = appearance.value;
+                const current = appearance.result;
                 return current.ok ? ok(reveal(current.value.borderColor) ?? baseColor) : current;
             }, undefined, (r, g, b, a) => border.write(side, r, g, b, a), options, undefined, base.transitions?.["border-color"]);
             if (failure !== undefined) return failure;

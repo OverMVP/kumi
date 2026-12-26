@@ -56,7 +56,7 @@ const scaled = setup(owner, () => createSharedComputed((id: number) => { runs++;
 const left = setup(c, () => scaled(7));
 const right = setup(c, () => scaled(7));
 function readBoth(expected: number, count: number) {
-    const one = left.value, two = right.value;
+    const one = left.result, two = right.result;
     assert(one.ok && two.ok && one.value === expected && two.value === expected && runs === count, "One computation per revision");
 }
 readBoth(14, 1);

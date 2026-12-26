@@ -30,7 +30,7 @@ const collections = new Set([
     ...objectCopies,
     ...arrayFactories,
 ]);
-const reactive = ["computed", "computedResult", "followRef", "watch", "watchEffect"];
+const reactive = ["computed", "computedResult", "watch", "watchEffect"];
 
 type Cost = "work" | "spread" | "tuple";
 

@@ -1,12 +1,12 @@
 import { direct, formatFailure, protectLocalSetup, type Result } from "../src/result";
 import { withReactiveScope } from "../src/reactive-scope";
-import { registerRefView, setupRefKind, type ComputedRef, type ReadonlyRef, type Ref, type SignalRef } from "../src/reactivity";
+import { isReactiveRef, readStoreComputed, registerRefView, setupRefKind, type ComputedRef, type ResultRef, type ReadonlyRef, type Ref, type SignalRef } from "../src/reactivity";
 import type { RuntimeScope } from "../src/runtime";
 import type { SchedulingPolicy } from "../src/scheduling";
 import type { ServiceToken } from "../src/providers";
 import { ownedMap, ownedWeakMap, type OwnedMap, type OwnedReadonlyArray, type OwnedWeakMap } from "../src/owned-collections";
 import { batch, deferStoreWatches, hydrateSetupStore } from "./setup-store-persistence";
-import { createSetupStoreView, type StoreAccessor } from "./setup-store-view";
+import { createSetupStoreView } from "./setup-store-view";
 import { currentStoreHost, registerStore, type DefaultStorage, type Inject, type StoreHost, type StoreDefinition, type StoreSlot } from "../src/store-host";
 import { currentServices } from "../src/service-context";
 import type { StoreStorage } from "../src/store-storage";
@@ -14,13 +14,13 @@ import type { StoreStorage } from "../src/store-storage";
 declare const setupStoreShape: unique symbol;
 declare const readonlySource: unique symbol;
 
-/** A read-only view of a store ref. Actions still write the original ref. */
+/** A compile-time marker for a public field backed by the original ref. */
 export interface StoreReadonly<T> extends ReadonlyRef<T> {
     readonly [readonlySource]: true;
 }
 
 type StoreField<Value> = Value extends SignalRef<infer State> ? State
-    : Value extends ComputedRef<infer State> ? State
+    : Value extends ComputedRef<infer State> | ResultRef<infer State> ? State
     : Value extends StoreReadonly<infer State> ? State : Value;
 type WritableStoreKeys<Source> = {
     [Key in keyof Source]-?: Source[Key] extends SignalRef<unknown> ? Key : never
@@ -30,12 +30,17 @@ type ReadonlyStoreKeys<Source> = {
 }[keyof Source];
 type StorePatch<Source> = { [Key in WritableStoreKeys<Source>]?: StoreField<Source[Key]> };
 
+// Excess-property checks alone do not cover variables or an empty patch shape.
+type PatchKeys<Patch> = Patch extends unknown ? keyof Patch : never;
+
 /** Members Kumi adds to every store. */
 export interface StoreApi<Source extends object> {
     /** The ID passed to defineStore. */
     readonly $id: string;
     /** Write several writable fields as one change. Persisted fields are saved once. */
-    $patch(this: void, values: StorePatch<Source>): Result<void>;
+    $patch<Patch extends StorePatch<Source>>(
+        this: void, values: Patch & Record<Exclude<PatchKeys<Patch>, WritableStoreKeys<Source>>, never>
+    ): Result<void>;
 }
 
 export type SetupStore<Source extends object> = {
@@ -45,8 +50,8 @@ export type SetupStore<Source extends object> = {
 } & StoreApi<Source> & { readonly [setupStoreShape]: Source };
 
 export type SetupStoreRefs<Source extends object> = {
-    [Key in keyof Source as Source[Key] extends SignalRef<unknown> | ComputedRef<unknown> | StoreReadonly<unknown> ? Key : never]:
-    Source[Key] extends ComputedRef<infer State> ? ReadonlyRef<State>
+    readonly [Key in keyof Source as Source[Key] extends SignalRef<unknown> | ComputedRef<unknown> | ResultRef<unknown> | StoreReadonly<unknown> ? Key : never]:
+    Source[Key] extends ComputedRef<infer State> | ResultRef<infer State> ? ReadonlyRef<State>
         : Source[Key] extends StoreReadonly<infer State> ? ReadonlyRef<State> : Source[Key]
 };
 
@@ -65,22 +70,12 @@ export interface SetupStoreOptions<Source extends object, Key extends PersistedS
 
 /** The function defineStore returns. Call it to get the store. */
 export type StoreFactory<Source extends object> = (this: void, owner?: RuntimeScope) => SetupStore<Source>;
-/** Any function returned by defineStore, as listed in a module's `stores`. */
-class ReadonlyView<T> implements ReadonlyRef<T> {
-    constructor(readonly source: Ref<T>) {}
-
-    get value(): T {
-        return this.source.value;
-    }
-}
 
 class StoreComputed<T> implements ReadonlyRef<T> {
-    constructor(private readonly source: ComputedRef<T>, private readonly name: string) {}
+    constructor(private readonly source: ComputedRef<T> | ResultRef<T>, private readonly name: string) {}
 
     get value(): T {
-        const value = this.source.value;
-        if (!value.ok) throw new Error(this.name + ": " + formatFailure(value));
-        return value.value;
+        return readStoreComputed(this.source, this.name);
     }
 }
 
@@ -89,9 +84,9 @@ let bindings: OwnedWeakMap<object, object> | undefined;
 const opening: string[] = [];
 let activeInject: Inject | undefined;
 
-/** Expose a ref read-only. Store actions keep writing the ref you pass in. */
-export function readonly<T>(this: void, source: Ref<T>): StoreReadonly<T> {
-    return registerRefView(new ReadonlyView(source)) as unknown as StoreReadonly<T>;
+/** Mark the public type read-only. The compiler erases direct calls, preserving ref identity. */
+export function readonly<T>(this: void, source: ReadonlyRef<T>): StoreReadonly<T> {
+    return source as StoreReadonly<T>;
 }
 
 /**
@@ -113,7 +108,6 @@ export function inject<Value extends object>(this: void, token: ServiceToken<Val
 
 function createStoreFields(id: string, source: Record<string, unknown>) {
     const fields: Record<string, unknown> = {};
-    const accessors: Record<string, StoreAccessor> = {};
     const refs: Record<string, ReadonlyRef<unknown>> = {};
     const cells: Record<string, Ref<unknown>> = {};
     for (const key of Object.keys(source)) {
@@ -124,16 +118,12 @@ function createStoreFields(id: string, source: Record<string, unknown>) {
             const cell = value as Ref<unknown>;
             refs[key] = cell;
             cells[key] = cell;
-            accessors[key] = { get: () => cell.value, set: next => { cell.value = next; }, enumerable: true };
         } else if (kind === "computed") {
             const cell = registerRefView(new StoreComputed(value as ComputedRef<unknown>, id + "." + key));
             refs[key] = cell;
-            accessors[key] = { get: () => cell.value, enumerable: true };
-        } else if (value instanceof ReadonlyView) {
-            const view = value as ReadonlyView<unknown>;
-            refs[key] = view;
-            cells[key] = view.source;
-            accessors[key] = { get: () => view.value, enumerable: true };
+        } else if (isReactiveRef(value)) {
+            // Derived bindings and refs forwarded from a different store have no writable cell.
+            refs[key] = value;
         } else {
             fields[key] = value;
         }
@@ -141,13 +131,12 @@ function createStoreFields(id: string, source: Record<string, unknown>) {
     fields.$id = id;
     fields.$patch = (values: Record<string, unknown>) => batch(() => {
         for (const key of Object.keys(values)) {
-            const accessor = accessors[key];
-            const write = accessor?.set;
-            if (write === undefined) throw new Error("Store " + id + " cannot patch " + key + ": it is not a writable ref");
-            write(values[key]);
+            const cell = cells[key];
+            if (cell === undefined) throw new Error("Store " + id + " cannot patch " + key + ": it is not a writable ref");
+            cell.value = values[key];
         }
     });
-    return { store: createSetupStoreView(fields, accessors), refs, cells };
+    return { store: createSetupStoreView(fields, refs, cells), refs, cells };
 }
 
 function defaultsOf(pick: OwnedReadonlyArray<string>, cells: Readonly<Record<string, Ref<unknown>>>) {

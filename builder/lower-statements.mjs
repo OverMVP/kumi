@@ -151,6 +151,13 @@ export function createStatementEmitter(state, context, analysis, lowering) {
     }
 
     function localDeclaration(declaration, predeclared) {
+        const pair = state.resultPairs.declarations.get(declaration);
+        if (pair) {
+            pair.value = identifier(declaration.name);
+            pair.failure = `b${nextId()}`;
+            emit("multi-local", pair.value, pair.failure);
+            return call(declaration.initializer, "multi");
+        }
         const snapshot = state.scalars.snapshots.get(declaration);
         if (snapshot) {
             emit(predeclared ? "assign" : "local", identifier(declaration.name));

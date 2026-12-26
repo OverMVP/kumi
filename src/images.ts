@@ -1,6 +1,7 @@
 import type { Binding } from "./elements";
 import { derived } from "./reactivity";
-import { fail, ok, type Result } from "./result";
+import { clamp } from "../utils/number";
+import { fail, ok, type Failure, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
 import type { RGBA } from "../utils/colors";
 
@@ -51,8 +52,6 @@ function limitedImageSize(source: ImageAsset, width: number | undefined, height:
     const maxWidth = Math.max(minWidth, limits.maxWidth ?? Infinity);
     const minHeight = limits.minHeight ?? 0;
     const maxHeight = Math.max(minHeight, limits.maxHeight ?? Infinity);
-    const fitWidth = (size: number) => Math.max(minWidth, Math.min(maxWidth, size));
-    const fitHeight = (size: number) => Math.max(minHeight, Math.min(maxHeight, size));
     const naturalWidth = source.width;
     const naturalHeight = source.height;
     if (width === undefined && height === undefined && naturalWidth !== undefined && naturalWidth > 0
@@ -60,18 +59,21 @@ function limitedImageSize(source: ImageAsset, width: number | undefined, height:
         const minimum = Math.max(minWidth / naturalWidth, minHeight / naturalHeight);
         const maximum = Math.min(maxWidth / naturalWidth, maxHeight / naturalHeight);
         const scale = Math.max(minimum, Math.min(maximum, 1));
-        return { width: fitWidth(naturalWidth * scale), height: fitHeight(naturalHeight * scale) };
+        return { width: clamp(naturalWidth * scale, minWidth, maxWidth), height: clamp(naturalHeight * scale, minHeight, maxHeight) };
     }
-    const sized = imageSize(source, width === undefined ? undefined : fitWidth(width), height === undefined ? undefined : fitHeight(height));
-    return { width: sized.width === undefined ? undefined : fitWidth(sized.width),
-        height: sized.height === undefined ? undefined : fitHeight(sized.height) };
+    const sized = imageSize(source, width === undefined ? undefined : clamp(width, minWidth, maxWidth),
+        height === undefined ? undefined : clamp(height, minHeight, maxHeight));
+    if (sized.width !== undefined) sized.width = clamp(sized.width, minWidth, maxWidth);
+    if (sized.height !== undefined) sized.height = clamp(sized.height, minHeight, maxHeight);
+    return sized;
 }
 
-function readSize(binding: SizeBinding | undefined): Result<number | undefined> {
-    if (typeof binding !== "object") return ok(binding === "auto" ? undefined : binding);
-    const value = binding.value;
-    if (typeof value !== "object") return ok(value === "auto" ? undefined : value);
-    return value.ok ? ok(value.value === "auto" ? undefined : value.value) : value;
+// A dimension is scalar, so failures are unambiguous without boxing successful reads.
+function readSize(binding: SizeBinding | undefined): number | undefined | Failure {
+    const current = typeof binding === "object" ? binding.value : binding;
+    if (typeof current === "object" && !current.ok) return current;
+    const value = typeof current === "object" ? current.value : current;
+    return value === "auto" ? undefined : value;
 }
 
 export function bindImageSize(scope: RuntimeScope, source: ImageAsset, width?: SizeBinding, height?: SizeBinding,
@@ -81,15 +83,15 @@ export function bindImageSize(scope: RuntimeScope, source: ImageAsset, width?: S
     }
     const measured = scope.computedResult(() => {
         const w = readSize(width);
-        if (!w.ok) return w;
+        if (typeof w === "object") return w;
         const h = readSize(height);
-        if (!h.ok) return h;
-        if (limits === undefined) return ok(imageSize(source, w.value, h.value));
+        if (typeof h === "object") return h;
+        if (limits === undefined) return ok(imageSize(source, w, h));
         const bounded = limits();
-        return bounded.ok ? ok(limitedImageSize(source, w.value, h.value, bounded.value)) : bounded;
+        return bounded.ok ? ok(limitedImageSize(source, w, h, bounded.value)) : bounded;
     });
     const dimension = (key: "width" | "height") => scope.computedResult(() => {
-        const current = measured.value;
+        const current = measured.result;
         if (!current.ok) return current;
         const value = current.value[key];
         return value === undefined ? fail("Image requires positive dimensions") : ok(value);

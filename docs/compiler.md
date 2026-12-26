@@ -17,7 +17,7 @@ Lua strings use byte offsets. The string methods `trim()` and `trimEnd()` recogn
 
 The Lua backend delegates general array sorting to `table.sort`. Equal entries may change order. Window pages use a separate stable ordering rule.
 
-Before the records, the frontend rewrites an inline `computed(() => ...)` in a JSX attribute to the `derived` getter ref when the attribute also takes the plain value (`builder/jsx-getters.mjs`).
+Before the records, the frontend rewrites an inline `computed(() => ...)` in a JSX attribute to an internal getter ref when the attribute also takes the plain value (`builder/jsx-getters.mjs`). A named scalar projection with one native consumer can use the same path. Shared, captured and explicitly typed selections retain their cache.
 
 ## Standalone compiler fixtures
 
@@ -49,7 +49,7 @@ The helper receives the actual component and a fresh props table. It checks iden
 
 Self-closing `text`, `span`, `image`, `texture`, `cooldown`, `statusbar`, `frame` and `div` with explicit properties can use `jsxNativeLeaf`. The compiler passes up to three possible getter keys for runtime checks. Literal values, refs and callbacks such as `ref`, `nodeRef` and `onClick` need no scan. Ambiguous values keep the type check. More than three possible getters use ordinary construction. The renderer still owns CSS, media, native regions, subscriptions and cleanup.
 
-Before list and JSX lowering, `builder/jsx-bindings.mjs` checks the original ref declaration, expression and contextual binding type. A direct ref read forwards the ref when assignable. A permitted scalar expression becomes a lazy `derived` getter. This transformation is independent of the leaf optimization. See [binding examples](reactivity-and-hooks.md#bindings-in-jsx).
+Before list and JSX lowering, `builder/jsx-bindings.mjs` checks the original ref declaration, expression and contextual binding type. A direct ref read forwards the ref when assignable. A permitted scalar expression becomes a lightweight internal getter. This transformation is independent of the leaf optimization. See [binding examples](reactivity-and-hooks.md#bindings-in-jsx).
 
 Lua 5.1 doubles the initial hash capacity when a table constructor crosses a power of two. For a wide native leaf with 17, 33 or more fields at this boundary, the compiler can append the last optional expression with `setField`. The table stays private and expressions run once in source order. This avoids reserving 32 fields for a sparse 17-property texture.
 
@@ -144,3 +144,13 @@ When you change code generation, add or extend a fixture in `tests/lua` and chec
 ## Historical context
 
 The reactivity audit of 2 December 2026 (`git show 82988a6e:docs/reactivity-compiler-audit.md`) records the original implementation decisions and measurements. Its backlog and timing samples describe that revision. Use the current fixtures above to evaluate the present compiler.
+
+## Store refs
+
+A direct call to the SDK's `readonly(ref)` emits only its argument. A renamed import works the same way. A user function with the same spelling still runs. Keep the public write restrictions in the TypeScript store types. Lua uses the same signal for actions, persistence and readers. A store's metatable reads from its ref table and writes to its signal cells. Computed fields have no cell.
+
+## Local Result values
+
+A private module function with an explicit Kumi `Result<T>` return type can return two Lua values. The first is the success value. The second is nil on success and the original Failure on error. Tests of `.ok` check the second value, so nil and false can both represent success.
+
+The compiler checks all uses in the module together. Direct const bindings may read result fields and forward a narrowed failure. Exported functions, captured results, callbacks, unknown producers and values passed as objects retain the table representation. Keep writing ordinary TypeScript and use `.result` only when you need an explicit failure.

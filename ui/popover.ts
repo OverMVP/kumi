@@ -51,7 +51,7 @@ export function usePopover(options?: PopupOptions) {
     }
     if (options?.disabled)
         watch(
-            () => disabled.value,
+            disabled,
             (value) => {
                 if (value) close();
             },

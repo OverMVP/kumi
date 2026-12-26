@@ -34,7 +34,7 @@ Prefer direct iteration, reuse a scoped job for repeated work and preserve indep
 Use CSS variables, with pixel strings, for presentation sizes read from settings:
 
 ```tsx
-<div className={styles.panel} cssVars={{ "--panel-width": followRef(() => String(settings.width) + "px") }} />
+<div className={styles.panel} cssVars={{ "--panel-width": computed(() => String(settings.width) + "px") }} />
 ```
 
 ```css
@@ -54,3 +54,7 @@ For native operations without an equivalent SDK adapter, use a single-line disab
 Avoid file-wide suppressions. Check both the invalid case and its nearest valid counterpart through ESLint before enabling a new error.
 
 The SDK preset also supplies `kumi-lua/hot` (warning) and `kumi-lua/noalloc` (error) in typed projects. Mark a function with `/** @hot */` or `/** @noalloc */` to check local Lua allocation patterns. The compiler checks the same annotations. See `docs/rules.md` in the SDK repository.
+
+### Read-only store fields
+
+The compiler and typed ESLint rule `kumi-lua/readonly-store` reject direct `Object.assign` writes to read-only Kumi refs and store fields. Write the original ref in a store action. TypeScript checks public assignments and `$patch` keys. These checks do not add a read-only layer in Lua.

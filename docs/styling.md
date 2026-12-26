@@ -285,13 +285,15 @@ interface BadgeProps {
 }
 
 export function TargetBadge({ point, x, y }: BadgeProps) {
+    const left = computed(() => x.value + "px");
+    const top = computed(() => y.value + "px");
     return (
         <div
             className={styles.badge}
             cssVars={{
                 "--badge-point": point,
-                "--badge-x": computed(() => x.value + "px"),
-                "--badge-y": computed(() => y.value + "px"),
+                "--badge-x": left,
+                "--badge-y": top,
             }}
         >
             <span>Target</span>

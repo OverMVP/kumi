@@ -45,7 +45,7 @@ function RangeRoot(input: SliderProps) {
             clear();
             onCommit?.();
         };
-        watch(() => value.value, clear);
+        watch(value, clear);
     }
     return createElement("input", props as Range) as Element<"range">;
 }

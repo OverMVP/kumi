@@ -1,4 +1,4 @@
-import { automaticBinding, isCanonicalValue } from "./jsx-bindings.mjs";
+import { automaticBinding, isCanonicalValue, isStoreField } from "./jsx-bindings.mjs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getReactiveMap } from "./jsx-lists.mjs";
@@ -6,7 +6,6 @@ import { getReactiveMap } from "./jsx-lists.mjs";
 const reactivity = fileURLToPath(new URL("../src/reactivity.ts", import.meta.url));
 const reactiveScope = fileURLToPath(new URL("../src/reactive-scope.ts", import.meta.url));
 const keyedList = fileURLToPath(new URL("../src/keyed-list.ts", import.meta.url));
-const setupStore = fileURLToPath(new URL("../state/setup-store.ts", import.meta.url));
 
 function sameFile(ts, node, path) {
     const source = resolve(node.getSourceFile().fileName);
@@ -34,17 +33,6 @@ function readName(ts, node) {
     return name;
 }
 
-function isMarker(ts, declaration, name, file) {
-    return ts.isPropertySignature(declaration) && ts.isComputedPropertyName(declaration.name)
-        && ts.isIdentifier(declaration.name.expression) && declaration.name.expression.text === name && sameFile(ts, declaration, file);
-}
-
-function isStoreRef(ts, type) {
-    return type.getProperties().some(property => property.declarations?.some(declaration =>
-        isMarker(ts, declaration, "signalSource", reactivity) || isMarker(ts, declaration, "computedSource", reactivity)
-        || isMarker(ts, declaration, "readonlySource", setupStore)));
-}
-
 function argumentContext(ts, checker, call, index) {
     const declaration = checker.getResolvedSignature(call)?.declaration;
     // Scope methods are declared on the ReactiveScope interface; the free functions are declarations.
@@ -70,29 +58,12 @@ export function lintReactiveJsx(ts, sources, checker, report, options) {
     const components = new Set();
     const reported = new Set();
     const selectorReads = new Map();
-    const storeFields = new WeakMap();
-
-    function storeField(type, name, node) {
-        let fields = storeFields.get(type);
-        if (!fields) {
-            fields = new Map();
-            storeFields.set(type, fields);
-        }
-        if (fields.has(name)) return fields.get(name);
-        const shape = type.getProperties().find(property => property.declarations?.some(declaration =>
-            isMarker(ts, declaration, "setupStoreShape", setupStore)));
-        const field = shape && checker.getPropertyOfType(checker.getTypeOfSymbolAtLocation(shape, node), name);
-        const reactive = !!field && isStoreRef(ts, checker.getTypeOfSymbolAtLocation(field, node));
-        fields.set(name, reactive);
-        return reactive;
-    }
-
     function readsField(receiver, name, includeStore) {
         if (name === undefined || name !== "value" && !includeStore) return false;
         const type = checker.getNonNullableType(checker.getTypeAtLocation(receiver));
         const types = type.isUnion() ? type.types : [type];
         return types.every(member => name === "value" && isCanonicalValue(ts, checker, member)
-            || includeStore && storeField(member, name, receiver));
+            || includeStore && isStoreField(ts, checker, member, name, receiver));
     }
 
     function readsReactiveProperty(node, includeStore) {

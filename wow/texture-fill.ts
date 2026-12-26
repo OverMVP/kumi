@@ -1,20 +1,27 @@
 import type { Frame, MaskTexture, Texture } from "./frames";
 import { reveal, type SecretValue } from "./native";
-import { protect } from "./protect";
+import { protectNative } from "./protect";
+
+function writeAtlas(this: void, texture: Texture, atlas?: string) {
+    if (atlas === undefined) texture.SetTexture(undefined);
+    else texture.SetAtlas(atlas);
+}
+
+function writeFile(this: void, texture: Texture, id: number | SecretValue<number>) {
+    const sink = texture as unknown as { SetTexture(this: object, source: number | SecretValue<number>): boolean | void };
+    return sink.SetTexture(id);
+}
 
 /** Paint or clear an atlas on a texture already owned by the view. */
 export function setTextureAtlas(this: void, texture: Texture, atlas?: string): boolean {
-    return protect(() => {
-        if (atlas === undefined) texture.SetTexture(undefined);
-        else texture.SetAtlas(atlas);
-    }).ok;
+    const [success] = protectNative(writeAtlas, texture, atlas);
+    return success;
 }
 
 /** Pass a file ID to the native texture sink without inspecting an opaque value. */
 export function setTextureFile(this: void, texture: Texture, id: number | SecretValue<number>): boolean {
-    const sink = texture as unknown as { SetTexture(this: object, source: number | SecretValue<number>): boolean | void };
-    const result = protect(() => sink.SetTexture(id));
-    return result.ok && reveal(result.value) !== false;
+    const [success, value] = protectNative(writeFile, texture, id);
+    return success && reveal(value) !== false;
 }
 
 /** Paint an existing texture. Tiled axes need repeat sampling as well as the native tile flags. */

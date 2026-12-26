@@ -36,3 +36,16 @@ withReactiveScope(scope, () => <Box size={computed(() => base.value * 2)} cached
 check(setupRefKind(received!.size) === undefined && (received!.size as { value: number }).value === 4,
     "An inline computed on a binding prop of a component becomes a getter ref");
 check(setupRefKind(received!.cached) === "computed", "A prop that requires a computed keeps it");
+
+const projection = withReactiveScope(scope, () => {
+    const scaled = computed(() => base.value * 4);
+    const cached = computed(() => base.value * 5);
+    const direct = <texture src="x" width={scaled} height={cached} />;
+    const props = direct.props as { width: { value: number }; height: unknown };
+    check(isReactiveRef(props.width) && setupRefKind(props.width) === undefined,
+        "A named scalar projection with a single native reader uses a getter");
+    check(props.height === cached && setupRefKind(cached) === "computed", "A shared selection keeps its identity");
+    base.value = 3;
+    check(props.width.value === 12, "The named binding tracks the current source");
+});
+if (!projection.ok) error(projection.reason);

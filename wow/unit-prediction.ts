@@ -105,10 +105,10 @@ export function useHealthPrediction(this: void, source: PredictionSource) {
         }
     };
     const { revision, shape } = source;
-    if (revision !== undefined) watch(() => revision.value, sync, { label: "Heal prediction" });
+    if (revision !== undefined) watch(revision, sync, { label: "Heal prediction" });
     if (shape !== undefined)
         watch(
-            () => shape.value,
+            shape,
             (next) => {
                 if (prediction !== undefined) prediction.SetShape(next?.mask);
                 else sync();

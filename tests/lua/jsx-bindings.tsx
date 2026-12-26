@@ -1,5 +1,6 @@
 import { createRuntime } from "../../src/runtime";
 import { bindValue, createElement, ref, type Binding, type UIElement } from "@kumi/core";
+import { computed, defineStore } from "@kumi/state";
 import { protect } from "../../wow/protect";
 
 declare function assert(this: void, value: boolean, reason: string): asserts value;
@@ -72,6 +73,25 @@ assert(String(cropped.props.maskPath.value) === "square", "Changing the shape up
 active.value = true;
 const caption: UIElement = <span value="name" nativeTextFormat="[%s]" />;
 assert(caption.kind === "text" && caption.props.nativeTextFormat === "[%s]", "Preserve native formatting");
+const useDimensions = defineStore("fixture-dimensions", () => {
+    const size = ref(12);
+    return { size, double: computed(() => size.value * 2), padding: 3 };
+});
+const dimensions = useDimensions(scope);
+const clamped = scope.computed(() => dimensions.double < 100);
+const box: UIElement = <div width={dimensions.size + 2} height={dimensions.double} shown={clamped.value} />;
+assert(box.kind === "frame" && box.props.shown === clamped, "Forward a plain computed ref");
+const width = box.props.width;
+const height = box.props.height;
+assert(typeof width === "object" && typeof height === "object", "Live setup fields");
+function checkDimensions(size: number) {
+    dimensions.size = size;
+    assert(width !== undefined && typeof width === "object" && width.value === size + 2, "Reactive store scalar");
+    assert(height !== undefined && typeof height === "object" && height.value === size * 2, "Computed store field");
+    assert(clamped.value === (size * 2 < 100), "Composed computed");
+}
+checkDimensions(12);
+checkDimensions(90);
 const icon = ref<number | undefined>(undefined);
 const toast: UIElement = <div shown={icon.value !== undefined} />;
 assert(toast.kind === "frame" && typeof toast.props.shown === "object", "Live toast visibility");

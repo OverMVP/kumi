@@ -85,7 +85,7 @@ type ProfileBinding = Omit<AuraListOptions, ProfileFields | "profile" | "initial
 function sharedValue<T>(read: (this: void) => T) {
     const value = computed(read);
     return () => {
-        const result = value.value;
+        const result = value.result;
         if (!result.ok) throw new Error(result.reason);
         return result.value;
     };

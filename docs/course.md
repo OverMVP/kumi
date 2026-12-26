@@ -339,9 +339,9 @@ The starter already ships Playtime in its own addon. Use that plugin to identify
 **`src/modules/playtime/ui/PlaytimeBadge.tsx`**
 
 ```diff
--    return <span className={styles.badge} value={computed(() => formatDuration(playtime.session))} />;
+-    const caption = computed(() => formatDuration(playtime.session));
 +    const caption = computed(() => "Session " + formatDuration(playtime.session));
-+    return <span className={styles.badge} value={caption} />;
+     return <span className={styles.badge} value={caption} />;
 ```
 
 Check the footer, disable Playtime and reload. The timer disappears and group monitoring remains available. [Plugin registration](plugins.md) explains the entry and extension contract. A second plugin could publish raid attendance through its own page without extending the group renderer.

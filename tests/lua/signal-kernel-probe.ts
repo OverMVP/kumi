@@ -90,7 +90,7 @@ export function semanticControls(this: void) {
     const branch = owner.computed(() => switcher.value ? right.value : left.value, "branch");
     const recorded: number[] = [];
     assert(owner.watchEffect(() => {
-        const result = branch.value;
+        const result = branch.result;
         if (result.ok) recorded.push(result.value);
     }).ok);
     right.value = 3;
@@ -155,7 +155,7 @@ export function computedRead(count: number) {
     const computed = scope.computed(() => signal.value);
     let total = 0;
     for (let i = 0; i < count; i++) {
-        const value = computed.value;
+        const value = computed.result;
         if (value.ok) total += value.value;
     }
     scope.dispose();

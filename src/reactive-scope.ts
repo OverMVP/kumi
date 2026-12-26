@@ -1,5 +1,5 @@
 import { createContext } from "./context";
-import { ref, runUntracked, type ComputedOptions, type ComputedRef, type ReadonlyRef, type Ref, type RefOptions } from "./reactivity";
+import { failedComputed, ref, type ResultRef, runUntracked, type ComputedOptions, type ComputedRef, type ReadonlyRef, type Ref, type RefOptions } from "./reactivity";
 import { fail, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
 
@@ -22,17 +22,16 @@ function missingComputationScope(operation: "computed" | "computedResult", optio
 
 /** A cached derived value. Pass a name, or `{ name, equals }` to decide when a recomputed value is unchanged. */
 export function computed<Value>(read: (this: void) => Value, options?: string | ComputedOptions<Value>) {
-    return context.use()?.computed(read, options) ?? ref<Result<Value>>(missingComputationScope("computed", options as string | ComputedOptions<never> | undefined)) as unknown as ComputedRef<Value>;
+    return context.use()?.computed(read, options) ?? failedComputed(missingComputationScope("computed", options as string | ComputedOptions<never> | undefined), true) as ComputedRef<Value>;
 }
 
 export function computedResult<Value>(read: (this: void) => Result<Value>, options?: string | ComputedOptions<Value>) {
-    return context.use()?.computedResult(read, options) ?? ref<Result<Value>>(missingComputationScope("computedResult", options as string | ComputedOptions<never> | undefined)) as unknown as ComputedRef<Value>;
+    return context.use()?.computedResult(read, options) ?? failedComputed(missingComputationScope("computedResult", options as string | ComputedOptions<never> | undefined), false) as ResultRef<Value>;
 }
 
 /**
- * A ref that holds the current value of a getter and follows it. Unlike `computed`, its value is the plain value and not a
- * `Result`, so a control can bind it directly. The first read belongs to the follower, so a component that creates it
- * while it is set up inside a reactive keyed `.map` does not subscribe that map to what the getter reads.
+ * A plain ref initialized eagerly at setup. It changes on the reactive queue, while computed reads refresh
+ * synchronously on demand. The follower's own effect keeps its dependencies isolated from the parent.
  *
  * The ref compares by identity. A getter that builds a new array or record on every change notifies its readers each
  * time. Pass `{ equals }`, such as `structuralEquals` from `@kumi/wow`, to keep the previous value when the content is the

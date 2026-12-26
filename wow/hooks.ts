@@ -127,7 +127,7 @@ function sharedNow(scope: RuntimeScope, interval: number): ReadonlyRef<number> {
  * Game time in seconds. Callers at the same interval share one timer.
  * A gated caller releases its subscription while disabled and holds its last sample.
  */
-export function useNow(this: void, interval = 1, enabled?: (this: void) => boolean): ReadonlyRef<number> {
+export function useNow(this: void, interval = 1, enabled?: ReadonlyRef<boolean> | ((this: void) => boolean)): ReadonlyRef<number> {
     const scope = owner("useNow");
     if (!(interval > 0)) throw new Error("useNow needs a positive interval");
     if (enabled === undefined) return sharedNow(scope, interval);
@@ -142,7 +142,7 @@ export function useNow(this: void, interval = 1, enabled?: (this: void) => boole
         const running = scope.fork();
         active = running;
         const shared = sharedNow(running, interval);
-        const update = running.watch(() => shared.value, next => { time.value = next; }, true);
+        const update = running.watch(shared, next => { time.value = next; }, true);
         if (!update.ok) return update;
     }, true);
     if (!watched.ok) scope.nextTick(() => watched);

@@ -26,13 +26,14 @@ export function GreetingHud() {
         greeting.moveHud(greeting.x + dx, greeting.y + dy);
     }
 
+    const hudOpacity = computed(() => opacity.value / 100);
     const anchor = computed(() => {
         const preview = dragging.value;
         return { point: "TOP" as const, x: preview?.x ?? x.value, y: preview?.y ?? y.value };
     });
 
     return (
-        <div className={styles.hud} anchor={anchor} shown={showHud} opacity={computed(() => opacity.value / 100)}>
+        <div className={styles.hud} anchor={anchor} shown={showHud} opacity={hudOpacity}>
             <div className={styles.hudHeader}>
                 <button
                     unstyled

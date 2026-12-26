@@ -140,11 +140,11 @@ tick();
 check(calls === 2 && snapshot.value === 14, "Both subscriptions stop at disposal");
 const doubled = scope.computed(() => level.value * 2);
 let seen = 0;
-const stop = take(scope.watch(doubled, result => { seen = take(result); }, true));
+const stop = take(scope.watch(doubled, next => { seen = next; }, true));
 stop();
 level.value = 9;
 tick();
-check(seen === 16, "Watch preserves computed results and supports cancellation");
+check(seen === 16, "Watch delivers the plain computed value and supports cancellation");
 check(!scope.watch(level, () => ({ ok: false, reason: "rejected" }), true).ok, "Immediate failure is reported");
 
 print("follow-ref checks passed");

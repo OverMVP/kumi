@@ -35,8 +35,14 @@ export function createScrollMotion(this: void, scope: RuntimeScope, options: Scr
 
     function reduced() { return options.reduceMotion?.() ?? isReducedMotion(); }
 
+    let pendingOffset = 0;
+    function writeOffset(this: void) {
+        options.applyOffset(pendingOffset);
+    }
+
     function apply(offset: number) {
-        const written = scope.protect(() => options.applyOffset(offset));
+        pendingOffset = offset;
+        const written = scope.protect(writeOffset);
         if (!written.ok) return written;
     }
 

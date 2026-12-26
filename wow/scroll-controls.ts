@@ -64,7 +64,7 @@ export function useScrollArea(resetKey?: ReadonlyRef<unknown>, owner = currentSc
 
     if (resetKey !== undefined)
         watch(
-            () => resetKey.value,
+            resetKey,
             () => setScrollOffset(viewport, 0),
         );
 

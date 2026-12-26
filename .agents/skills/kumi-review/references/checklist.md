@@ -131,10 +131,10 @@ Each check has an ID for the report. "Case" points to [cases.md](cases.md). A ch
 ## G. Reactivity and lifetimes
 
 - **G1 JSX.**
-  - No eager `.value` reads in setup. Bind with getters or inline `computed`.
+  - Pass existing refs to bindings. Name projections before JSX. Create `computed` and `watch` in setup or an owned render callback. Check deferred mounts for missing scopes.
   - Key rows by a stable ID.
   - `kumi check` reports `KUMI001`.
-- **G2 Computed values in a store.** A `computed` inside store setup is `ComputedRef<Result<T>>`, so read `.value.ok`. The store exposes unwrapped values. (Case C-03)
+- **G2 Computed values in a store.** A `computed` exposes the plain value via `.value`. Use `.result` for checked reads. A `computedResult` exposes a `Result` via `.value`. Store fields are unwrapped. (Case C-03)
 - **G3 Comparisons.** Use `watch(..., { equals })` for structural values, so that unrelated changes do no heavy work. (Case C-02)
 - **G4 Scopes.**
   - Every hook, timer, event and watcher belongs to a scope.

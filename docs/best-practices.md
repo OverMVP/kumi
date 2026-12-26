@@ -39,12 +39,9 @@ interface MessageProps {
 
 export function Message({ message, waves }: MessageProps) {
     const refresh = useAnimation(MESSAGE_FADE);
-    watch(
-        () => waves.value,
-        () => {
-            refresh.play();
-        },
-    );
+    watch(waves, () => {
+        refresh.play();
+    });
     return <span value={message} ref={refresh.ref} />;
 }
 ```
@@ -66,7 +63,7 @@ For a single native property, use a ref or a [supported JSX expression](reactivi
 **`src/modules/greeting/ui/WaveCount.tsx`**
 
 ```tsx
-import type { ReadonlyRef } from "@kumi/state";
+import { computed, type ReadonlyRef } from "@kumi/state";
 
 interface WaveCountProps {
     active: ReadonlyRef<boolean>;
@@ -74,11 +71,13 @@ interface WaveCountProps {
 }
 
 export function WaveCount({ active, waves }: WaveCountProps) {
-    return <span opacity={active.value ? 1 : 0.5} value={() => String(waves.value)} />;
+    const opacity = computed(() => (active.value ? 1 : 0.5));
+    const label = computed(() => String(waves.value));
+    return <span opacity={opacity} value={label} />;
 }
 ```
 
-The opacity expression needs no separate cache. Reading `active.value` once into a number during setup would freeze it. The label uses a getter because it calls a function.
+Both bindings follow their sources. Reading `active.value` once into a number during setup would freeze the opacity. The compiler can lower this single-use scalar projection to a lightweight getter.
 
 Now consider the [greeting store](../templates/addon/src/modules/greeting/model/greeting.store.ts). It formats a message from three inputs and exposes the result to both cards.
 

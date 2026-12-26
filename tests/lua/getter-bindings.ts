@@ -1,4 +1,5 @@
-import { computed as scopeComputed, createElement, derived, ref, type Result } from "../../src";
+import { derived } from "../../src/reactivity";
+import { computed as scopeComputed, createElement, ref, type Result } from "../../src";
 import type { FrameStep } from "../../src/frame-scheduler";
 import { createRuntime } from "../../src/runtime";
 import type { FrameParent } from "../../wow/frames";

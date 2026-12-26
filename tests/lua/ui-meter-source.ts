@@ -1,7 +1,7 @@
+import { derived } from "../../src/reactivity";
 import { createRuntime } from "../../src/runtime";
 import { defineStore, readonly } from "@kumi/state";
 import type { StatusBar } from "../../wow/frames";
-import { derived } from "@kumi/core";
 import { createMeterSource } from "kumi/ui";
 import { statusBarValue, bindStatusBar } from "../../wow/status-bar";
 declare function error(this: void, msg: string): never;

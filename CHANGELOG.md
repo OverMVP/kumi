@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
+
+### Breaking changes and migration from 1.5.0
+
+- `computed(read).value` now returns the plain value. `watch(computedRef, callback)` passes that value to the callback. Use `.result` for checked reads and `watch(() => total.result, callback)` to observe failures. Use `computedResult` when the getter itself returns a `Result`.
+- `derived` and `followRef` are internal. Pass existing refs directly to JSX. Use `computed` for projections and `watch` for synchronization. Create them in setup or an owned render callback.
+- `readonly(ref)` preserves ref identity. The public write restriction is enforced at build time. Store patches reject extra keys on variables and spreads.
+
+### Runtime and compiler
+
+- Ordinary computed reads, store fields and bindings share cached values without allocating a success table on every change. Watchers share a runner and keep the previous value on the scheduler node.
+- The Lua compiler emits local result and error pairs when all calls and reads are known. Exported results and values passed to other code keep their object shape.
+- Native JSX bindings track eligible scalar store fields. Single-use scalar projections can use a lightweight getter. Store refs keep their original Lua tables.
+- `useNow` accepts a boolean ref as its gate. Image sizing, scrolling and native texture updates create fewer temporary objects.
+
+### Starter and documentation
+
+- Updated the starter, README examples, guides and review checklist for the new reactivity API. The starter check now covers the opening README examples as well as the target HUD.
 
 ## 1.5.0
 

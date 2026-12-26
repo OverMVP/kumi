@@ -1,7 +1,7 @@
 import { devWork } from "./dev-work";
 import type { Cancel, Job, ReactiveTask, Scheduler } from "./scheduler";
 import { devBuild } from "./dev-build";
-import { fail, ok, type Failure, type Protect, type Result } from "./result";
+import { direct, fail, formatFailure, ok, protectLocalSetup, type Failure, type Protect, type Result } from "./result";
 import { createSignalFactory } from "./signal-kernel";
 import { ownedArray, ownedWeakMap, type OwnedArray } from "./owned-collections";
 import { own, cleanupFailure, type BoundMethods, boundMethods } from "./scope-ownership";
@@ -22,8 +22,16 @@ export interface SignalRef<T> extends Ref<T> {
     readonly [signalSource]: true;
 }
 
-export interface ComputedRef<T> extends ReadonlyRef<Result<T>> {
-    readonly [computedSource]: true;
+/** A cached value. Read result when a failure needs an explicit fallback. */
+export interface ComputedRef<T> extends ReadonlyRef<T> {
+    readonly result: Result<T>;
+    readonly [computedSource]: "plain";
+}
+
+/** A computation whose getter reports success or failure as data. */
+export interface ResultRef<T> extends ReadonlyRef<Result<T>> {
+    readonly result: Result<T>;
+    readonly [computedSource]: "result";
 }
 
 /** A pure comparison, or false to invalidate on every write or tracked read. */
@@ -79,6 +87,7 @@ const everyKind = 3;
 const bindingKind = 5;
 /** A binding over a getter, such as an unwrapped `derived`. */
 const getterBindingKind = 6;
+const computedBindingKind = 7;
 /**
  * Added to an effect's kind while it must run without a version check: after a forced write, or a write to a
  * signal it reads directly. Only an invalidation through a computed value needs the check.
@@ -91,10 +100,10 @@ const purgedState = 2;
 
 type Subscriber = [kind: number, deps: Link | undefined, depsTail: Link | undefined, ...payload: unknown[]];
 
-/** A computed value's state. The `Computed` object keeps only what a dependency needs. */
+/** Keep the cache in the existing tuple. A fifth named property doubles the Lua dependency's hash part. */
 type ComputedSubscriber = [kind: number, deps: Link | undefined, depsTail: Link | undefined, owner: Computed<unknown>,
-    state: number, cached: Result<unknown>, forced: boolean, evaluating: boolean,
-    read: (this: void) => unknown, plain: boolean, scheduler: Scheduler, name: string | undefined, equals?: ComputedEquality];
+    state: number, snapshot: Result<unknown> | undefined, forced: boolean, evaluating: boolean,
+    read: (this: void) => unknown, plain: boolean, scheduler: Scheduler, name: string | undefined, cached: unknown, equals?: ComputedEquality];
 
 // First the subscriber links, then the scheduler's fields, then the owning scheduler and the work.
 type EffectNode = [kind: number, deps: Link | undefined, depsTail: Link | undefined, execute: ReactiveTask[3],
@@ -112,7 +121,13 @@ export type BindingState = [kind: number, deps: Link | undefined, depsTail: Link
     equals: (this: void, previous: never, current: never) => boolean,
     validate: ((this: void, value: never) => Failure | undefined) | undefined, previous: unknown, target?: unknown];
 
-type ReactiveNode = EffectNode | BindingState;
+// Watchers use the same tracking and scheduling prefix as effects. The last flag is
+// the initial delivery policy until the first read, then undefined (even for nil values).
+type WatchNode = [...EffectNode, source: WatchSource<unknown>,
+    change: (this: void, value: never, previous: never) => void | Failure,
+    equals: Equality<never> | undefined, previous: unknown, initial: boolean | undefined];
+
+type ReactiveNode = EffectNode | WatchNode | BindingState;
 
 type Cleanup = (this: void) => unknown;
 
@@ -312,23 +327,43 @@ export type ComputedEquality = (this: void, previous: unknown, next: unknown) =>
 const equalValue: ComputedEquality = (previous, next) => previous === next;
 
 /** The dependency side of a computed value. Its state lives in the subscriber tuple. */
-class Computed<T> implements ReadonlyRef<Result<T>> {
+class Computed<T> {
     subs: Link | undefined = undefined;
     subsTail: Link | undefined = undefined;
     version = 0;
     readonly subscriber: ComputedSubscriber;
 
     constructor(read: (this: void) => unknown, plain: boolean, scheduler: Scheduler, name: string | undefined, equals?: ComputedEquality) {
-        if (equals === undefined) this.subscriber = [computedKind, undefined, undefined, this, purgedState, closed, false, false, read, plain, scheduler, name];
-        else this.subscriber = [computedKind, undefined, undefined, this, purgedState, closed, false, false, read, plain, scheduler, name, equals];
+        if (equals === undefined) this.subscriber = [computedKind, undefined, undefined, this, purgedState, closed, false, false, read, plain, scheduler, name, undefined];
+        else this.subscriber = [computedKind, undefined, undefined, this, purgedState, closed, false, false, read, plain, scheduler, name, undefined, equals];
     }
 
-    get value(): Result<T> {
-        return readComputed(this) as Result<T>;
+    get value(): unknown {
+        if (!this.subscriber[9]) return this.result;
+        const failure = refreshForRead(this);
+        if (failure !== undefined) throw new Error(formatFailure(failure));
+        return this.subscriber[12];
+    }
+
+    get result(): Result<T> {
+        const failure = refreshForRead(this);
+        if (failure !== undefined) return failure;
+        const sub = this.subscriber;
+        // Only explicit result readers need an immutable success snapshot.
+        if (sub[5] === undefined) sub[5] = { ok: true, value: sub[12] };
+        return sub[5] as Result<T>;
     }
 }
 
-function readComputed(computed: Computed<unknown>): Result<unknown> {
+/** @internal Only for setup fields identified by setupRefKind as Computed instances. */
+export function readStoreComputed<T>(this: void, source: ComputedRef<T> | ResultRef<T>, name: string): T {
+    const computed = source as unknown as Computed<T>;
+    const failure = refreshForRead(computed);
+    if (failure !== undefined) throw new Error(name + ": " + formatFailure(failure));
+    return computed.subscriber[12] as T;
+}
+
+function refreshForRead(computed: Computed<unknown>): Failure | undefined {
     const sub = computed.subscriber;
     // Keep even the closing edge so either side of a failed cycle can invalidate it.
     if (sub[0] === stoppedKind) return closed;
@@ -336,7 +371,8 @@ function readComputed(computed: Computed<unknown>): Result<unknown> {
     if (sub[7]) return circularDependency(sub);
     if (sub[4] !== cleanState) evaluate(sub);
     if (link !== undefined) link[2] = computed.version;
-    return sub[5];
+    const snapshot = sub[5];
+    if (snapshot !== undefined && !snapshot.ok) return snapshot;
 }
 
 /**
@@ -362,56 +398,53 @@ function refreshComputed(sub: ComputedSubscriber) {
     if (sub[4] !== cleanState && sub[0] !== stoppedKind) evaluate(sub);
 }
 
-// The computed being read, whether its read compares with the cached result, and what the read produced. A protected
-// read reports through these instead of a return value, so a successful read allocates no result wrapper.
+// Nested reads restore this slot before the parent getter resumes.
 let computing: ComputedSubscriber | undefined;
-let comparing = false;
-let evaluated: Result<unknown> = closed;
 
 function runComputed(this: void): void {
     if (devBuild) devWork()?.count("computed");
     const sub = computing as ComputedSubscriber;
-    const compare = comparing;
+    const owner = sub[3];
     const previous = sub[5];
-    if (sub[9]) {
-        const value = sub[8]();
-        if (compare && previous.ok && (sub[12] ?? sub[10].computedEquals)(previous.value, value)) evaluated = previous;
-        // The equality policy may accept opaque values that the scalar result cache cannot compare.
-        // A forced read also needs a distinct result even when the value is unchanged.
-        else evaluated = { ok: true, value };
-        return;
+    const compare = !sub[6] && (previous === undefined || previous.ok);
+    sub[6] = false;
+    const raw = sub[8]();
+    if (sub[0] === stoppedKind) return;
+    let snapshot: Result<unknown> | undefined;
+    let value = raw;
+    if (!sub[9]) {
+        snapshot = raw as Result<unknown>;
+        if (snapshot.ok) value = snapshot.value;
+        else value = undefined;
     }
-    const next = sub[8]() as Result<unknown>;
-    if (compare && previous.ok && next.ok && (sub[12] ?? sub[10].computedEquals)(previous.value, next.value)) evaluated = previous;
-    else evaluated = next;
+    if (compare && (snapshot === undefined || snapshot.ok)) {
+        const equals = sub[13] ?? sub[10].computedEquals;
+        if (equals(sub[12], value)) return;
+    }
+    if (sub[0] === stoppedKind) return;
+    sub[12] = value;
+    sub[5] = snapshot;
+    owner.version++;
 }
 
 function evaluate(sub: ComputedSubscriber) {
     const computed = sub[3];
     const forced = sub[6];
-    sub[6] = false;
     sub[7] = true;
     const state = sub[4];
     // A write during the run marks the value dirty again, so the next read sees it.
     sub[4] = cleanState;
     computations.push(sub);
     const previous = sub[5];
-    if (forced || state === purgedState || !previous.ok || hasChanges(sub)) {
+    if (forced || state === purgedState || (previous !== undefined && !previous.ok) || hasChanges(sub)) {
         const outerComputing = computing;
-        const outerComparing = comparing;
         computing = sub;
-        comparing = !forced;
-        const outcome = collect(sub, runComputed, sub[10].protect);
+        const protect = sub[10].protect;
+        const outcome = collect(sub, runComputed, protect === direct ? protectLocalSetup : protect);
         computing = outerComputing;
-        comparing = outerComparing;
-        let next: Result<unknown> = closed;
-        if (sub[0] !== stoppedKind) {
-            if (outcome.ok) next = evaluated;
-            else next = outcome;
-        }
-        evaluated = closed;
-        if (forced || !next.ok || previous !== next) {
-            sub[5] = next;
+        if (sub[0] !== stoppedKind && !outcome.ok) {
+            sub[12] = undefined;
+            sub[5] = outcome;
             computed.version++;
         }
     }
@@ -433,6 +466,7 @@ function stopComputed(sub: ComputedSubscriber) {
     // Unlink while the kind still tells whether the links sit in subscriber lists.
     unlinkAll(sub);
     sub[0] = stoppedKind;
+    sub[12] = undefined;
     sub[5] = closed;
     sub[6] = false;
     // The closed result is a new value: the version alone makes every consumer read it again.
@@ -451,15 +485,22 @@ let currentBinding: BindingState | undefined;
 /** The run of every binding: read the source, compare, and apply untracked. Its state is the running node. */
 function runBinding(this: void, state = currentBinding as BindingState): void | Failure {
     if (devBuild) devWork()?.count("bindings");
-    let next: unknown;
-    if (state[0] === getterBindingKind) next = (state[7] as (this: void) => unknown)();
-    else next = (state[7] as ReadonlyRef<unknown>).value;
     let current: unknown;
-    if (typeof next === "object" && next !== null && "ok" in next) {
-        const result = next as Result<unknown>;
-        if (!result.ok) return result;
-        current = result.value;
-    } else current = next;
+    if (state[0] === computedBindingKind) {
+        const source = state[7] as Computed<unknown>;
+        const failure = refreshForRead(source);
+        if (failure !== undefined) return failure;
+        current = source.subscriber[12];
+    } else {
+        let next: unknown;
+        if (state[0] === getterBindingKind) next = (state[7] as (this: void) => unknown)();
+        else next = (state[7] as ReadonlyRef<unknown>).value;
+        if (typeof next === "object" && next !== null && "ok" in next) {
+            const result = next as Result<unknown>;
+            if (!result.ok) return result;
+            current = result.value;
+        } else current = next;
+    }
     const outer = activeSub;
     activeSub = undefined;
     const validate = state[10];
@@ -490,7 +531,7 @@ export function createBinding(this: void, source: ReadonlyRef<unknown>, apply: B
     if (source instanceof Derived) {
         kind = getterBindingKind;
         read = source.read;
-    }
+    } else if (source instanceof Computed) kind = computedBindingKind;
     // A binding without a target keeps twelve slots.
     if (target === undefined) return [kind, undefined, undefined, executeEffect, undefined, undefined, undefined, read, apply, equals, validate, unapplied];
     return [kind, undefined, undefined, executeEffect, undefined, undefined, undefined, read, apply, equals, validate, unapplied, target];
@@ -515,14 +556,14 @@ function runEffect(node: ReactiveNode): Failure | undefined {
     if (kind === stoppedKind) return undefined;
     const protect = (node[6] as Scheduler).protect;
     let result: Result<void | Failure>;
-    if (kind === bindingKind || kind === getterBindingKind) {
+    if (kind === bindingKind || kind === getterBindingKind || kind === computedBindingKind) {
         const outer = currentBinding;
         currentBinding = node as BindingState;
         result = collect(node, runBinding, protect);
         currentBinding = outer;
     } else {
         if (devBuild) devWork()?.count("effects");
-        result = collect(node, (node as EffectNode)[7], protect);
+        result = collect(node, (node as EffectNode | WatchNode)[7], protect);
     }
     if (node[0] === stoppedKind) unlinkAll(node);
     if (!result.ok) return result;
@@ -552,7 +593,7 @@ function stopEffect(node: ReactiveNode) {
 
 /**
  * A read-only ref over a getter, without a cache: every read runs the getter and tracks what it reads. It suits a
- * value with one reader, such as a JSX binding, where a computed's node, versions and Result would only add memory.
+ * value with one reader, such as a JSX binding, where a computed's node and versions would only add memory.
  */
 class Derived<T> implements ReadonlyRef<T> {
     constructor(readonly read: (this: void) => T) {}
@@ -603,7 +644,7 @@ type WatchSource<T> = ReadonlyRef<T> | ((this: void) => T);
 export interface ReactiveScope {
     /** A cached derived value. Pass a name for diagnostics, or options with a name and an `equals` that decides when a recomputed value is unchanged. */
     computed<T>(this: void, read: (this: void) => T, options?: string | ComputedOptions<T>): ComputedRef<T>;
-    computedResult<T>(this: void, read: (this: void) => Result<T>, options?: string | ComputedOptions<T>): ComputedRef<T>;
+    computedResult<T>(this: void, read: (this: void) => Result<T>, options?: string | ComputedOptions<T>): ResultRef<T>;
     watchEffect(this: void, effect: Job, label?: string): Result<Cancel>;
     /** @internal An effect owned by the scope alone: no cancel function and no Result on success. A binding passes
      * its state instead of a function, which keeps the binding free of closures. */
@@ -617,11 +658,24 @@ export interface ReactiveScope {
     isActive(this: void): boolean;
 }
 
+class FailedComputation {
+    constructor(readonly result: Failure, private readonly plain: boolean) {}
+    get value(): Failure {
+        if (this.plain) throw new Error(formatFailure(this.result));
+        return this.result;
+    }
+}
+
+/** @internal Preserve missing-scope diagnostics on both read paths. */
+export function failedComputed(failure: Failure, plain: boolean): ComputedRef<never> | ResultRef<never> {
+    return registerRefView(new FailedComputation(failure, plain)) as unknown as ComputedRef<never> | ResultRef<never>;
+}
+
 const neverEqual: ComputedEquality = () => false;
 
 function scopeComputed(scope: Scope, read: (this: void) => unknown, plain: boolean,
     options?: string | ComputedOptions<unknown>): ComputedRef<unknown> {
-    if (scope.stale < 0) return ref<Result<unknown>>(closed) as unknown as ComputedRef<unknown>;
+    if (scope.stale < 0) return failedComputed(closed, plain) as ComputedRef<unknown>;
     let name: string | undefined;
     let equals: ComputedEquality | undefined;
     if (typeof options === "string") name = options;
@@ -636,20 +690,21 @@ function scopeComputed(scope: Scope, read: (this: void) => unknown, plain: boole
     return value as unknown as ComputedRef<unknown>;
 }
 
-function observe(scope: Scope, effect: Job, everyInvalidation: boolean, label?: string): Result<Cancel> {
+function scopeWatchEffect(scope: Scope, effect: Job, label?: string): Result<Cancel> {
+    return observe(scope, [effectKind, undefined, undefined, executeEffect, undefined, undefined, scope.scheduler, effect], label);
+}
+
+function observe(scope: Scope, node: EffectNode | WatchNode, label?: string): Result<Cancel> {
     if (scope.stale < 0) return closed;
     if (devBuild) {
         // Only nested view timings may overlap their reactive flush.
         const frames = scope.scheduler.frames;
         const measure = frames.measure;
         if (label !== undefined && frames.batchHost !== undefined && measure !== undefined) {
-            const run = effect;
-            effect = () => measure(label, run);
+            const run = node[7];
+            node[7] = () => measure(label, run);
         }
     }
-    let kind = effectKind;
-    if (everyInvalidation) kind = everyKind;
-    const node: EffectNode = [kind, undefined, undefined, executeEffect, undefined, undefined, scope.scheduler, effect];
     own(scope, node);
     function stop() {
         if (node[0] === stoppedKind) return;
@@ -779,32 +834,43 @@ function disposeScope(scope: Scope): Result<void> {
     return failure;
 }
 
+// collect() sets activeSub before invoking the shared job and restores it on exit,
+// including nested watches. No separate closure or captured locals per subscription.
+function runWatch(this: void): void | Failure {
+    const node = activeSub as WatchNode;
+    const source = node[8];
+    let value: unknown;
+    if (typeof source === "function") value = source();
+    else if (source instanceof Computed && source.subscriber[9]) {
+        const failure = refreshForRead(source);
+        if (failure !== undefined) return failure;
+        value = source.subscriber[12];
+    } else value = source.value;
+    const previous = node[11];
+    const initial = node[12];
+    if (initial === undefined) {
+        const equals = node[10];
+        if (equals === undefined) {
+            if (value === previous) return;
+        } else if (equals !== false && equals(previous as never, value as never)) return;
+    }
+    node[11] = value;
+    node[12] = undefined;
+    if (initial === false) return;
+    activeSub = undefined;
+    const outcome = node[9](value as never, previous as never);
+    activeSub = node;
+    return outcome;
+}
+
 function scopeWatch<T>(scope: Scope, source: WatchSource<T>, change: (this: void, value: T, previous: T | undefined) => void | Failure,
     options: boolean | WatchOptions<T> = false): Result<Cancel> {
-    const immediate = typeof options === "boolean" ? options : options.immediate;
+    const immediate = typeof options === "boolean" ? options : options.immediate === true;
     const equals = typeof options === "boolean" ? undefined : options.equals;
-    let initialized = false;
-    let previous: T | undefined;
-    const run: Job = () => {
-        const value = typeof source === "function" ? source() : source.value;
-        if (initialized) {
-            if (equals === undefined) {
-                if (value === previous) return;
-            } else if (equals !== false && equals(previous as T, value)) return;
-        }
-        const notifyChange = initialized || immediate;
-        const before = previous;
-        previous = value;
-        initialized = true;
-        if (!notifyChange) return;
-        // The run is already protected; a throw restores tracking when collect returns.
-        const previousSub = activeSub;
-        activeSub = undefined;
-        const outcome = change(value, before);
-        activeSub = previousSub;
-        return outcome;
-    };
-    return observe(scope, run, equals === false, typeof options === "boolean" ? undefined : options.label);
+    const kind = equals === false ? everyKind : effectKind;
+    const node: WatchNode = [kind, undefined, undefined, executeEffect, undefined, undefined, scope.scheduler, runWatch,
+        source, change, equals, undefined, immediate];
+    return observe(scope, node, typeof options === "boolean" ? undefined : options.label);
 }
 
 /**
@@ -844,7 +910,7 @@ export class Scope {
         let method = bound.computedResult;
         if (method === undefined) {
             method = <T>(read: (this: void) => Result<T>, options?: string | ComputedOptions<T>) =>
-                scopeComputed(this, read, false, options as string | ComputedOptions<unknown> | undefined) as unknown as ComputedRef<T>;
+                scopeComputed(this, read, false, options as string | ComputedOptions<unknown> | undefined) as unknown as ResultRef<T>;
             bound.computedResult = method;
         }
         return method;
@@ -859,7 +925,7 @@ export class Scope {
         const bound = boundMethods(this);
         let method = bound.watchEffect;
         if (method === undefined) {
-            method = (effect: Job, label?: string) => observe(this, effect, false, label);
+            method = (effect: Job, label?: string) => scopeWatchEffect(this, effect, label);
             bound.watchEffect = method;
         }
         return method;

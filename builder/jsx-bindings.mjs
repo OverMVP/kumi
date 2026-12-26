@@ -18,6 +18,47 @@ export function isCanonicalValue(ts, checker, type) {
         && sameFile(ts, declaration, reactivity));
 }
 
+const setupStore = fileURLToPath(new URL("../state/setup-store.ts", import.meta.url));
+
+function isMarker(ts, declaration, name, file) {
+    return ts.isPropertySignature(declaration) && ts.isComputedPropertyName(declaration.name)
+        && ts.isIdentifier(declaration.name.expression) && declaration.name.expression.text === name && sameFile(ts, declaration, file);
+}
+
+export function isStoreSignal(ts, type) {
+    return type.getProperties().some(property => property.declarations?.some(declaration =>
+        isMarker(ts, declaration, "signalSource", reactivity)));
+}
+
+function isStoreRef(ts, type) {
+    return type.getProperties().some(property => property.declarations?.some(declaration =>
+        isMarker(ts, declaration, "signalSource", reactivity) || isMarker(ts, declaration, "computedSource", reactivity)
+        || isMarker(ts, declaration, "readonlySource", setupStore)));
+}
+
+// The setup shape is also the source of truth for static write checks.
+export function storeSource(ts, checker, type, node) {
+    const shape = type.getProperties().find(property => property.declarations?.some(declaration =>
+        isMarker(ts, declaration, "setupStoreShape", setupStore)));
+    return shape && checker.getTypeOfSymbolAtLocation(shape, node);
+}
+
+const storeFields = new WeakMap();
+
+export function isStoreField(ts, checker, type, name, node) {
+    let fields = storeFields.get(type);
+    if (!fields) {
+        fields = new Map();
+        storeFields.set(type, fields);
+    }
+    if (fields.has(name)) return fields.get(name);
+    const source = storeSource(ts, checker, type, node);
+    const field = source && checker.getPropertyOfType(source, name);
+    const reactive = !!field && isStoreRef(ts, checker.getTypeOfSymbolAtLocation(field, node));
+    fields.set(name, reactive);
+    return reactive;
+}
+
 function kumiFactory(ts, checker, node, options) {
     const file = node.getSourceFile();
     function pragma(key, field) {
@@ -56,7 +97,7 @@ export function automaticBinding(ts, checker, attr, options = {}, read) {
     const expression = read ?? (attr.initializer && ts.isJsxExpression(attr.initializer) && attr.initializer.expression);
     if (!expression || !ts.isIdentifier(attr.name) || !["opacity", "shown", "width", "height", "nativeScale",
         "fontSize", "value", "color", "src", "nativeDesaturated", "maskPath", "disabled", "checked", "min", "max"].includes(attr.name.text)
-        || !expression.getText().includes(".value") || !kumiFactory(ts, checker, attr, options)) return;
+        || !expression.getText().includes(".") || !kumiFactory(ts, checker, attr, options)) return;
     if (attr.parent.properties.some(ts.isJsxSpreadAttribute)) return;
     const K = ts.SyntaxKind, T = ts.TypeFlags;
     const scalar = T.BooleanLike | T.NumberLike | T.StringLike;
@@ -79,9 +120,11 @@ export function automaticBinding(ts, checker, attr, options = {}, read) {
             && pure(node.operand);
         if (ts.isIdentifier(node)) return node.text === "undefined"
             || stableName(ts, checker, node) && every(checker.getTypeAtLocation(node), part => part.flags & scalar);
-        if (ts.isPropertyAccessExpression(node) && node.name.text === "value" && !node.questionDotToken
+        if (ts.isPropertyAccessExpression(node) && !node.questionDotToken
             && ts.isIdentifier(node.expression) && stableName(ts, checker, node.expression)
-            && every(checker.getTypeAtLocation(node.expression), part => isCanonicalValue(ts, checker, part))
+            && every(checker.getTypeAtLocation(node.expression), part =>
+                node.name.text === "value" && isCanonicalValue(ts, checker, part)
+                || isStoreField(ts, checker, part, node.name.text, node.expression))
             && every(checker.getTypeAtLocation(node), part => part.flags & (scalar | T.Undefined | T.Null))) {
             reads++;
             return true;
@@ -90,7 +133,8 @@ export function automaticBinding(ts, checker, attr, options = {}, read) {
             || [K.TrueKeyword, K.FalseKeyword, K.NullKeyword].includes(node.kind);
     }
     if (!pure(expression) || !reads) return;
-    if (ts.isPropertyAccessExpression(expression)
+    if (ts.isPropertyAccessExpression(expression) && expression.name.text === "value"
+        && every(checker.getTypeAtLocation(expression.expression), part => isCanonicalValue(ts, checker, part))
         && checker.isTypeAssignableTo(checker.getTypeAtLocation(expression.expression), expected)) return "ref";
     return "derived";
 }

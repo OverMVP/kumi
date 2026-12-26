@@ -17,12 +17,13 @@ const LIMIT = 3;
 export function WaveButton() {
     const count = ref(0);
     const label = computed(() => "Waves: " + count.value);
+    const isAtLimit = computed(() => count.value >= LIMIT);
 
     function increment() {
         count.value++;
     }
 
-    return <Button label={label} disabled={count.value >= LIMIT} onClick={increment} />;
+    return <Button label={label} disabled={isAtLimit} onClick={increment} />;
 }
 ```
 
@@ -31,16 +32,40 @@ Rebuild, reload and open Home. Press the new button three times. The label shoul
 | Need | Use | Read it as |
 | --- | --- | --- |
 | A writable local value | `ref(initial)` | `count.value` |
-| A cached calculation with several readers | `computed(read)` | Pass the computed directly to JSX. In TypeScript check the result's `ok` field before accessing its value. |
-| A plain read-only ref that follows a getter | `followRef(read)` | `current.value` contains the plain value. Useful for lists or APIs that require a ref. |
+| A value calculated from reactive inputs | `computed(read)` | Read `total.value` in code or pass `total` directly to JSX. Use `total.result` for a checked read. |
 | An effect tied to a specific change | `watch(source, change)` | The callback runs on change. Set `immediate: true` in the options to run it initially as well. |
 | An effect that tracks everything it reads | `watchEffect(effect)` | The initial run collects dependencies. A later run can read a different set. |
 
 Import these helpers from `@kumi/state`. Set up computations and subscriptions inside a component, store or a hook called by one. Kumi releases subscriptions with their owner. Keep writes in actions and event handlers. A computed getter should only derive a value.
 
-Pass a ref directly to `watch(count, change)` to observe its `.value` without a getter closure. For a projection or a changing source, pass a getter such as `watch(() => count.value > 0, change)`. Watching a computed ref delivers its full `Result`, including failures.
+Pass a ref directly to `watch(count, change)` to observe its `.value` without a getter closure. For a projection or a changing source, pass a getter such as `watch(() => count.value > 0, change)`. Watching a computed ref now delivers the plain value. Use `watch(() => total.result, change)` when the callback also needs failures.
 
-Use `followRef` when a consumer expects a plain ref and the source is a calculation. The owned effect reads once at setup and follows changes on the reactive queue. Its dependencies stay isolated from the parent. During store hydration it takes an untracked snapshot first and subscribes after hydration. Keep the getter free of side effects. Passing an existing ref directly avoids this extra effect.
+### Reading a computed value
+
+```ts
+const health = ref(75);
+const maximum = ref(100);
+const percent = computed(() => (health.value / maximum.value) * 100);
+const critical = computed(() => percent.value < 30);
+watch(critical, showWarning);
+```
+
+A computed value refreshes on demand. Reading `.value` propagates a failed computation to the surrounding error boundary. Read `.result` instead to handle an error locally. Both paths share the cache. Only a checked read needs a success snapshot. If the getter already returns a `Result<T>`, use `computedResult` to keep that result as the value.
+
+**Migrating from 1.5.0.** Replace checked reads of `computed(...).value` with `.result`. Ordinary formulas and watchers can use the plain value directly. A `computedResult` returns a `ResultRef<T>` and preserves its previous `.value` behavior.
+
+Prefer `computed` for a value derived from other state. When an editable draft needs to reset on a selection change, use a ref and watch the selection.
+
+```ts
+const draft = ref("");
+watch(selected, item => {
+    draft.value = item?.name ?? "";
+}, { immediate: true });
+```
+
+An immediate watch in a setup store can run after hydration. It cannot supply an eager snapshot to code that runs earlier in setup.
+
+Pass a ref directly when a control displays its current value. Use `storeToRefs` to keep store fields reactive when destructuring.
 
 See [the message fade](best-practices.md#share-descriptions-keep-playback-local) for a watcher tied to one signal. A change to the balance should never replay that animation.
 
@@ -50,7 +75,7 @@ Ordinary refs use identity. Assigning a fresh array can notify a list even when 
 
 - Use `shallowRef` from `@kumi/state` to make identity comparison explicit for native frames, maps and other handles.
 - Use `deepRef` from `@kumi/wow` for small snapshots of plain data when the producer routinely rebuilds equivalent arrays or records. It compares assignments. It does not observe edits made inside an existing object.
-- For a derived list, pass `{ equals: structuralEquals }` to `computed` or `followRef`. The comparison can avoid a downstream update. The producer still pays to construct its next snapshot.
+- For a derived list, pass `{ equals: structuralEquals }` to `computed`. The comparison can avoid a downstream update. The producer still pays to construct its next snapshot.
 
 **`src/modules/party/model/visibleSlots.ts`**
 
@@ -72,17 +97,34 @@ Replacing the slots with another `["party1", "party2"]` preserves the old value.
 
 `structuralEquals` walks accessible plain tables up to a depth of eight and a total of 2,048 tables. At either limit it conservatively reports change. Native objects with metatables retain identity semantics. Restricted values always count as changed. A custom comparator replaces the default comparison, so use one only for data you can safely compare. The option `equals: false` forces notification on each write or recomputation.
 
-### Bindings in JSX
+### Deferred work and scope
+
+Kumi installs the active scope while a component, store or owned view runs its setup. A frame job, timer or event handler can fire later when there is no active setup. Creating a `computed` there can produce `Reactive subscriptions require an active scope` on its first read.
+
+For example, prepare the font size once in the parent component. A job that mounts equipment labels later can pass that same ref to every label.
+
+```tsx
+function useLevelLabel(scale: ReadonlyRef<number>) {
+    const fontSize = computed(() => Math.round(14 * scale.value));
+    return function renderLabel(level: ReadonlyRef<string>) {
+        return <span value={level} fontSize={fontSize} />;
+    };
+}
+```
+
+If a calculation belongs to one label, declare it inside the render callback passed to `attachView`. That callback runs with the new view's scope. Keep writes in handlers and let Kumi dispose of the bindings with their owner.
+
+## Bindings in JSX
 
 A native prop takes a ref, a computed value or a getter. In a Kumi addon build, a simple scalar expression on a typed binding can read a ref directly.
 
-In the WaveButton example, `disabled={count.value >= LIMIT}` becomes a live binding. Moving the comparison to a plain local variable in setup would take a snapshot. For a simple ref, pass it directly, as in `shown={active}`.
+WaveButton passes `disabled={isAtLimit}` directly. The compiler also recognizes `disabled={count.value >= LIMIT}` as a live binding. Moving the comparison to a plain local variable in setup would take a snapshot. For a simple ref, pass it directly, as in `shown={active}`. Scalar fields on a stable setup store also stay live in these bindings, for example `width={settings.width + 8}`. Ordinary object fields keep their normal evaluation order.
 
 The compiler accepts scalar `opacity`, `shown`, `width`, `height`, `nativeScale`, `fontSize`, `value`, `color`, `src`, `nativeDesaturated`, `disabled`, `checked`, `min` and `max` when the expected type accepts a matching Kumi ref. This includes styled components with a matching `Binding<T>` prop. Use local constant refs or stable parameters, literals, arithmetic, comparisons, boolean operators and conditionals. Plain data objects keep ordinary JavaScript semantics.
 
-Use an explicit getter for calls, nested property paths, mutable sources or spread attributes. For example, write `value={() => formatMoney(gold.value)}` on a native label. For a component expecting a binding, import `derived` from `@kumi/core` and pass `derived(() => formatMoney(gold.value))`. Event handlers, keys and plain scalar props retain their own contracts.
+Name a projection before JSX, for example `const amount = computed(() => formatMoney(gold.value))`. Bind it with `value={amount}`. Event handlers, keys and plain scalar props retain their own contracts.
 
-The compiler turns an inline `computed(() => ...)` in a JSX attribute into a getter ref (`derived`) when the attribute also takes the plain value, so existing code gets the saving without changes. A computed kept in a variable stays a computed: its cache is shared by every reader. Use `derived(() => ...)` to pass a getter where a component expects a ref.
+A native binding that consumes a simple scalar expression once can use a lightweight getter. Shared computed values keep their cache.
 
 ### What an update costs
 

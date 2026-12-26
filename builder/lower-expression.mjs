@@ -65,12 +65,25 @@ export function createExpressionEmitter(state, compiler, types, emitters) {
             unsupported(node, "This expression requires a native receiver");
         }
         if (ts.isIdentifier(node)) {
+            const pair = state.resultPairs.failures.get(node);
+            if (pair) return emit("ref", pair.failure);
             const symbol = ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
                 ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
             if (node.text === "undefined" && !symbol?.declarations?.length) return emit("literal", "nil");
             return reference(symbol, node);
         }
         if (ts.isPropertyAccessExpression(node)) {
+            const pair = state.resultPairs.reads.get(node);
+            if (pair) {
+                if (node.name.text === "value") return emit("ref", pair.value);
+                if (node.name.text === "ok") {
+                    emit("binary", "==");
+                    emit("ref", pair.failure);
+                    return emit("literal", "nil");
+                }
+                emit("property", text(node.name.text));
+                return emit("ref", pair.failure);
+            }
             const read = state.scalars.reads.get(node);
             if (read) {
                 if (read.slot) return reference(checker.getSymbolAtLocation(read.slot), read.slot);
