@@ -6,5 +6,6 @@ import { usePlaytimeStore } from "../model/playtime.store";
 /** Session time, shown in the greeting panel's footer. */
 export function PlaytimeBadge() {
     const playtime = usePlaytimeStore();
-    return <span className={styles.badge} value={computed(() => formatDuration(playtime.session))} />;
+    const caption = computed(() => formatDuration(playtime.session));
+    return <span className={styles.badge} value={caption} />;
 }

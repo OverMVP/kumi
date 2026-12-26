@@ -21,17 +21,15 @@ interface GreetingCardProps {
 export function GreetingCard(props: GreetingCardProps) {
     // Fade the new text in. Text uses alpha, not scale: scaling a font string stretches its glyphs.
     const refresh = useAnimation(MESSAGE_FADE);
-    watch(
-        () => props.waves.value,
-        () => {
-            refresh.play();
-        },
-    );
+    const hasNotice = computed(() => props.notice.value !== "");
+    watch(props.waves, () => {
+        refresh.play();
+    });
     return (
         <div className={styles.card} nodeRef={props.ref}>
             <span className={styles.message} value={props.message} ref={refresh.ref} />
             <span className={styles.money} value={props.money} />
-            <span className={styles.notice} value={props.notice} shown={computed(() => props.notice.value !== "")} />
+            <span className={styles.notice} value={props.notice} shown={hasNotice} />
         </div>
     );
 }
