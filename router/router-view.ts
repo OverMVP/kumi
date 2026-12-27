@@ -91,6 +91,9 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
     const suspense = useSuspenseBoundary();
     const visits = ref<readonly Visit[]>([]);
     const displayed = ref<Visit | undefined>(undefined);
+    // Logical activation may precede the native keyed row. Keep the last painted
+    // visit until its successor has mounted, including cold navigation under load.
+    const painted = ref<Visit | undefined>(undefined);
     let activity: RuntimeScope | undefined;
     let last: Visit | undefined;
     let pending: RouteAttempt | undefined;
@@ -146,7 +149,8 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
         activity = undefined;
     }
 
-    function display(next?: Visit) {
+    function display(next?: Visit, waitForRow = false) {
+        if (!waitForRow || painted.value === undefined) painted.value = next;
         if (displayed.value !== next) {
             deactivate();
             displayed.value = next;
@@ -208,6 +212,15 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
 
     function stageRow(tree: UIElement, scope: RuntimeScope) {
         const attempt = pending;
+        if (suspense === undefined) {
+            const next = displayed.value;
+            if (next !== undefined && next.key === tree.key && painted.value !== next) {
+                scope.nextTick(() => {
+                    if (displayed.value === next) painted.value = next;
+                });
+            }
+            return;
+        }
         if (attempt?.visit === undefined || tree.key !== attempt.visit.key || attempt.ready) return;
         const release = attempt.scope.onDispose(scope.dispose);
         if (!release.ok) return;
@@ -230,6 +243,7 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
                 continue;
             }
             if (displayed.value === visit) display();
+            if (painted.value === visit) painted.value = undefined;
             if (last === visit) last = undefined;
             visit.scope.dispose();
         }
@@ -266,7 +280,7 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
         const entry = createVisit(path);
         if (!entry.ok) return entry;
         remember(entry.value);
-        display(entry.value);
+        display(entry.value, !first && suspense === undefined);
     }, true);
     if (!watched.ok) throw new Error(watched.reason);
     owner.onDispose(() => { cancel(); deactivate(); });
@@ -274,7 +288,7 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
     const view = jsxMap(() => visits.value, entry => entry.key, entry => createElement("div", {
         key: entry.key,
         className: props.className,
-        shown: computed(() => displayed.value === entry),
+        shown: computed(() => painted.value === entry),
     }, entry.content));
     // A cold window has one initial visit. Its native subtree can stage with the hidden window.
     return { ...view as OwnedRecord<Element<"keyedList">>, props: { mount: view.props.mount, stageFirstRow: true, stageRow } };
