@@ -1,10 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.8.0
 
-- Added a minimum stack count to native aura labels. The client can display a number only once the selected threshold is reached.
-
-- Added native application bars to aura button layouts. Blizzard can drive the fill while the stack count is hidden from Lua.
+- Bind a passive JSX status bar to a native aura button with `applications` and `regions.applications`. WoW drives the fill even when Lua cannot read the stack count.
+- Set `count: { minimum: 4 }` in `mountAuraButton` to show a stack label starting at four applications. If the client cannot install the formatter, the label stays blank.
 
 ## 1.7.1
 
