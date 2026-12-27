@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added native application bars to aura button layouts. Blizzard can drive the fill while the stack count is hidden from Lua.
+
 ## 1.7.1
 
 - Fixed a reactive scope error when closing or switching views with a cast bar. Detaching the timer and other cast bar elements no longer reads disposed values. Reattaching the timer still respects its current visibility setting.

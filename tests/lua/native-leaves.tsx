@@ -42,6 +42,14 @@ methods.ClearAllPoints=noop
 methods.SetPoint=noop
 methods.SetHeight=noop
 methods.SetText=noop
+methods.SetStatusBarTexture=noop
+methods.SetStatusBarColor=noop
+methods.SetMinMaxValues=noop
+methods.SetValue=noop
+function methods:SetApplicationBar(bar,options)
+    assert(bar.parent == self and options.minApplications==0 and options.maxApplications==5)
+    self.applications=bar
+end
 methods.SetTexture=noop
 methods.SetVertexColor=noop
 methods.SetVertTile=noop
@@ -71,6 +79,15 @@ const scope = runtime.scope();
 installAppUi(runtime, scope, createEvents(() => () => {}), {} as Parameters<typeof installAppUi>[3]);
 const width = ref(17);
 const layout = { width: 20, height: 20, tooltip: "hidden" } as const;
+const stackLayout = { ...layout, icon: false, count: false, duration: false,
+    applications: {minApplications: 0, maxApplications: 5} } as const;
+const stackOwner = button();
+const registered = mountAuraButton(stackOwner, stackLayout, regions =>
+    <statusbar min={0} max={5} value={0} width={20} height={20} ref={regions.applications} />);
+if (!registered.ok) error(registered.reason);
+if (!(stackOwner as AuraButton & { applications?: object }).applications) error("Missing native stack bar");
+if (mountAuraButton(button(), stackLayout, () => <></>).ok) error("Expected a missing bar failure");
+
 interface Capture { icon?: Texture; cleared?: boolean; reject?: boolean }
 let renders = 0;
 function art(aura: AuraButtonRegions, current: () => Capture) {
