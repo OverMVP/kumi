@@ -528,10 +528,10 @@ function mountViewChildren(children: NativeChildren, scope: Lifetime, stages: In
     mount: (this: void, child: UIElement) => Failure | undefined, finish?: Job): Failure | undefined {
     if (stages?.accepts() === true && children.length > 0) {
         if (finish !== undefined) stages.push(scope, finish);
-        for (let index = children.length - 1; index >= 0; index--) {
-            const child = children[index];
-            stages.push(scope, () => mount(child));
-        }
+        // Allocate a fresh capture for each delayed job. Some WoW Lua hosts reuse
+        // a loop-local upvalue across iterations, including after this loop exits.
+        const enqueue = (child: UIElement) => stages.push(scope, () => mount(child));
+        for (let index = children.length - 1; index >= 0; index--) enqueue(children[index]);
         return;
     }
     for (const child of children) {
