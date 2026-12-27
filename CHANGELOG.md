@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a minimum stack count to native aura labels. The client can display a number only once the selected threshold is reached.
+
 - Added native application bars to aura button layouts. Blizzard can drive the fill while the stack count is hidden from Lua.
 
 ## 1.7.1

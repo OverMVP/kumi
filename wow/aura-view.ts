@@ -3,7 +3,7 @@ import { fail, ok } from "../src/result";
 import { appContext } from "./app-ui";
 import { bindAuraDispelTexture, type AuraDispelTextureOptions, type PreparedAuraAnimation, type AuraTooltipMode, configureAuraMouse } from "./aura-button";
 import type { AuraButton } from "./aura-container";
-import { bindAuraDurationText, bindAuraStackText, type AuraDurationTextOptions } from "./aura-countdown";
+import { bindAuraDurationText, bindAuraStackText, type AuraDurationTextOptions, type AuraStackTextOptions } from "./aura-countdown";
 import type { FontString, FrameMap, Texture } from "./frames";
 import { protect } from "./protect";
 import { mountNativeArtwork } from "./view";
@@ -25,7 +25,7 @@ export interface AuraButtonLayout {
     readonly optionalLabels?: boolean;
     /** Let the game drive the captured bar, including while stacks are secret. */
     readonly applications?: Parameters<NonNullable<AuraButton["SetApplicationBar"]>>[1];
-    readonly count?: false;
+    readonly count?: false | AuraStackTextOptions;
     readonly duration?: false | AuraDurationTextOptions;
     readonly tooltip?: AuraTooltipMode;
 }
@@ -131,7 +131,7 @@ function bindRegions(button: AuraButton, layout: AuraButtonLayout, image?: Textu
         if (!bound.ok) return bound;
     }
     if (layout.count !== false && stack !== undefined) {
-        const stackBound = bindAuraStackText(button, stack);
+        const stackBound = bindAuraStackText(button, stack, layout.count);
         if (!stackBound.ok) return stackBound;
     }
     const clockBound = clock === undefined || layout.duration === false ? ok(undefined) : bindAuraDurationText(button, clock, layout.duration);
