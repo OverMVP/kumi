@@ -2,7 +2,7 @@ import type {
     Cooldown, Data_DurationTextBindingColorOptions, Data_NumericRuleFormatBreakpoint, Data_NumericRuleFormatComponent,
     LuaColorCurveObjectAPI, NumericFormatterAPI,
 } from "@kumi/wow-generated";
-import { fail, type Result } from "../src/result";
+import { fail, ok, type Result } from "../src/result";
 import type { FontString, FrameParent } from "./frames";
 import { luaString } from "./lua-string";
 import { rawField } from "./lua-table";
@@ -116,6 +116,8 @@ export interface AuraDurationTextOptions {
 }
 
 export interface AuraStackTextOptions {
+    /** Leave the native label blank below this application count. */
+    minimum?: number;
     showSingle?: boolean;
     warningThreshold?: number;
     warningColor?: WarningColor;
@@ -176,16 +178,16 @@ export function bindAuraDurationText(button: DurationButton, text: FontString, {
     return result.ok ? result : protect(() => bind.call(button, text, {}));
 }
 
-function stackFormatter(showSingle: boolean, threshold: number, color: WarningColor): NumericFormatterAPI | undefined {
+function stackFormatter(minimum: number, threshold: number, color: WarningColor): NumericFormatterAPI | undefined {
     const [r, g, b] = color;
-    const key = String(showSingle) + ":" + threshold + ":" + r + "," + g + "," + b;
+    const key = String(minimum) + ":" + threshold + ":" + r + "," + g + "," + b;
     const cached = stackFormatters[key];
     if (cached !== undefined) return cached;
     const roundings = api.Enum?.NumericRuleFormatRounding;
     const rounding = roundings?.Down;
     if (rounding === undefined) return undefined;
 
-    const first = { threshold: showSingle ? 1 : 2, format: "%d", rounding, step: 1 };
+    const first = { threshold: minimum, format: "%d", rounding, step: 1 };
     const rules: Rule[] = [{ threshold: 0, format: "", rounding }, first];
     if (threshold > 0) {
         const hex = luaString.format("%02x%02x%02x", Math.floor(r * 255 + 0.5), Math.floor(g * 255 + 0.5), Math.floor(b * 255 + 0.5));
@@ -201,17 +203,20 @@ function stackFormatter(showSingle: boolean, threshold: number, color: WarningCo
 
 /** Let a native aura button write its application count into a text region. */
 export function bindAuraStackText(button: StackButton, text: FontString, {
-    showSingle, warningThreshold, warningColor,
+    minimum, showSingle, warningThreshold, warningColor,
 }: AuraStackTextOptions = {}): Result<void> {
     const bind = button.SetApplicationCount;
     if (bind === undefined) return fail("Aura button does not accept stack text");
     const threshold = tonumber(reveal(warningThreshold)) ?? 0;
     const warning = Number.isFinite(threshold) ? Math.max(0, Math.floor(threshold)) : 0;
     const showOne = reveal(showSingle) === true;
-    if (!showOne && warning === 0) return protect(() => bind.call(button, text));
+    const requested = tonumber(reveal(minimum)) ?? 0;
+    const floor = Number.isFinite(requested) ? Math.max(1, Math.floor(requested)) : 1;
+    if (floor === 1 && !showOne && warning === 0) return protect(() => bind.call(button, text));
 
-    const formatter = stackFormatter(showOne, warning, getWarningColor(warningColor));
-    if (formatter === undefined) return protect(() => bind.call(button, text));
+    const formatter = stackFormatter(Math.max(floor, showOne ? 1 : 2), warning, getWarningColor(warningColor));
+    // Never reveal a premature cue if an older client cannot format this optional label.
+    if (formatter === undefined) return floor > 1 ? ok(undefined) : protect(() => bind.call(button, text));
     const result = protect(() => bind.call(button, text, { formatter }));
-    return result.ok ? result : protect(() => bind.call(button, text));
+    return result.ok || floor > 1 ? ok(undefined) : protect(() => bind.call(button, text));
 }

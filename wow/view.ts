@@ -1428,10 +1428,11 @@ function mountElementNow(parent: Frame, node: UIElement, scope: Lifetime, option
             return mountCooldown(parent, node, scope, options.regionsOnly === "native-owned", motion, environment, flow);
         case "statusbar": {
             const bar = createFrame("StatusBar", undefined, parent);
-            scope.onDispose(() => bar.Hide());
+            const nativeOwned = options?.regionsOnly === "native-owned";
+            if (!nativeOwned) scope.onDispose(() => bar.Hide());
             bar.SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar");
             const paint = createNativePaintState(node.props.style, environment);
-            const placed = placeFrame(bar, parent, node.props, scope, motion, false, flow, paint);
+            const placed = placeFrame(bar, parent, node.props, scope, motion, false, flow, paint, undefined, undefined, nativeOwned);
             if (placed) return placed;
             const logical = mountViewNode(scope, group, "statusbar", bar, node.props);
             options?.statusbar?.(bar, node.props, scope);
@@ -1703,6 +1704,7 @@ function createLayeredRoot(parent: FrameParent, scope: Lifetime, { strata, level
 function isNativeRegionTree(tree: UIElement, nativeOwned: boolean, passive = false): boolean {
     const children = tree.children as NativeChildren;
     if (tree.kind === "fragment") return children.every(child => isNativeRegionTree(child, nativeOwned, passive));
+    if (nativeOwned && tree.kind === "statusbar") return children.length === 0 && !hasElementInput(tree.props);
     if (nativeOwned && tree.kind === "cooldown") return tree.props.value === undefined && children.length === 0;
     if (nativeOwned && tree.kind === "frame") {
         const props = tree.props;

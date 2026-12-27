@@ -442,6 +442,8 @@ To keep the visual below a second edge, put it on a plain, unprotected 1 × 1 ch
 
 ### Mounting artwork on native aura buttons
 
+For a stack-driven aura, set `applications: { minApplications: 0, maxApplications: 5 }` on the layout and pass `regions.applications` to the ref of a passive JSX status bar initialized with the same range and a value of zero. The client owns subsequent fill changes. Prepare the slot outside combat. A missing bar or unsupported client returns a failure. The range describes fill, so the bar stays full above its maximum. Pass `count: { minimum: 4 }` to suppress the number below four stacks. The label stays blank if the client cannot install the formatter. Use `showSingle: true` to include one stack when there is no higher minimum.
+
 Call `mountAuraButton(button, size, render)` inside each group's `initializeFrame`. In the JSX returned by `render`, pass `regions.icon` to a texture ref and `regions.count` and `regions.duration` to text refs. Use static styles and sizes. Kumi closes the JSX bindings before attaching the regions to Blizzard's live aura display.
 
 Pass `{ width, height, icon: false }` in place of `size` to mount custom artwork with the native stack and countdown labels. Set `count: false` or `duration: false` when the authored layout omits that label. Set `duration: { format: "abbreviated" }` to configure the native formatter during the initial bind.

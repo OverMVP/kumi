@@ -3,6 +3,7 @@ import { devBuild } from "../src/dev-build";
 import { devViewTiming } from "./dev-mark";
 import { frameTiming } from "./frame-timing";
 import { fail, ok, type Failure, type Result } from "../src/result";
+import type { Data_CustomAuraButtonApplicationBarOptions } from "@kumi/wow-generated";
 import type { AuraDispelTarget } from "./aura-button";
 import type { FontString, Frame, FrameMap, FrameParent, Texture } from "./frames";
 import { rawField, weakKeys } from "./lua-table";
@@ -15,6 +16,7 @@ import { type AuraPreparation, claimFrame, registerSlot } from "./aura-slot-regi
 export type AuraButton = Frame & AuraDispelTarget & {
     SetIcon?(this: object, texture: Texture): void;
     SetDurationCooldown?(this: object, cooldown: FrameMap["Cooldown"]): void;
+    SetApplicationBar?(this: object, bar: FrameMap["StatusBar"], options: Data_CustomAuraButtonApplicationBarOptions): void;
     SetApplicationCount?(this: object, text: FontString): void;
     SetDurationText?: Parameters<typeof import("./aura-countdown").bindAuraDurationText>[0]["SetDurationText"];
     SetTooltipAnchorPoint?(this: object, anchor: "ANCHOR_BOTTOMRIGHT", x: number, y: number): void;

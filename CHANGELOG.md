@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.0
+
+- Bind a passive JSX status bar to a native aura button with `applications` and `regions.applications`. WoW drives the fill even when Lua cannot read the stack count.
+- Set `count: { minimum: 4 }` in `mountAuraButton` to show a stack label starting at four applications. If the client cannot install the formatter, the label stays blank.
+
 ## 1.7.1
 
 - Fixed a reactive scope error when closing or switching views with a cast bar. Detaching the timer and other cast bar elements no longer reads disposed values. Reattaching the timer still respects its current visibility setting.
