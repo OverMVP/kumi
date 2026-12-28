@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.2
+
+- Fixed missing micro menu and bag buttons after a UI reload in combat. Each toolbar can now restore its native buttons as soon as the client allows the whole row to move.
+- Restored toolbar placement when Blizzard reapplies its layout during login. Protected buttons keep their original click handlers and wait until combat ends. Custom layouts keep their existing behavior.
+
 ## 1.9.1
 
 - Fixed green rectangles on WoW Forever when compressing transparent effects. For PNGs with up to 256 distinct RGB colors, `--target forever` now writes lossless TGA and preserves the alpha channel. Larger palettes still use BC1 or BC3. Retail keeps its existing texture formats.
