@@ -1,26 +1,69 @@
-//! BLP2 with a single BC1 (opaque) or BC3 (alpha) level. Mipmaps would bleed
+//! BLP2 with a single indexed, BC1 or BC3 level. Mipmaps would bleed
 //! adjacent flipbook frames into one another.
 use image::RgbaImage;
 
 const HEADER: usize = 1172;
 
+// Palette entries are BGRA. With 8-bit alpha the separate plane follows
+// the index plane, so alpha variations never consume extra palette slots.
+fn indexed(image: &RgbaImage, alpha: bool) -> Option<Vec<u8>> {
+    let count = image.as_raw().len() / 4;
+    let mut colors = std::collections::HashMap::with_capacity(256);
+    let mut out = vec![0; HEADER];
+    let mut last = None;
+    for pixel in image.pixels() {
+        let [r, g, b, _] = pixel.0;
+        let key = [b, g, r];
+        if let Some((previous, index)) = last {
+            if previous == key {
+                out.push(index);
+                continue;
+            }
+        }
+        let next = colors.len();
+        let index = match colors.entry(key) {
+            std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let index = u8::try_from(next).ok()?;
+                let offset = 148 + next * 4;
+                out[offset..offset + 3].copy_from_slice(&key);
+                entry.insert(index);
+                index
+            }
+        };
+        out.push(index);
+        last = Some((key, index));
+    }
+    if alpha {
+        out.reserve(count);
+        out.extend(image.pixels().map(|p| p[3]));
+    }
+    header(&mut out, image, if alpha { [1, 8, 0] } else { [1, 0, 0] });
+    Some(out)
+}
+
+fn header(out: &mut [u8], image: &RgbaImage, format: [u8; 3]) {
+    let length = (out.len() - HEADER) as u32;
+    out[..4].copy_from_slice(b"BLP2");
+    out[4] = 1;
+    out[8..11].copy_from_slice(&format);
+    out[12..16].copy_from_slice(&image.width().to_le_bytes());
+    out[16..20].copy_from_slice(&image.height().to_le_bytes());
+    out[20..24].copy_from_slice(&(HEADER as u32).to_le_bytes());
+    out[84..88].copy_from_slice(&length.to_le_bytes());
+}
+
 pub fn encode(image: &RgbaImage) -> Vec<u8> {
-    let (width, height) = image.dimensions();
     let alpha = image.pixels().any(|p| p[3] != 255);
+    indexed(image, alpha).unwrap_or_else(|| blocks(image, alpha))
+}
+
+fn blocks(image: &RgbaImage, alpha: bool) -> Vec<u8> {
+    let (width, height) = image.dimensions();
     let bytes = if alpha { 16 } else { 8 };
     let length = width.div_ceil(4) * height.div_ceil(4) * bytes;
     let mut out = vec![0; HEADER + length as usize];
-    out[..4].copy_from_slice(b"BLP2");
-    out[4] = 1;
-    out[8] = 2;
-    if alpha {
-        out[9] = 8;
-        out[10] = 7;
-    }
-    out[12..16].copy_from_slice(&width.to_le_bytes());
-    out[16..20].copy_from_slice(&height.to_le_bytes());
-    out[20..24].copy_from_slice(&(HEADER as u32).to_le_bytes());
-    out[84..88].copy_from_slice(&length.to_le_bytes());
+    header(&mut out, image, if alpha { [2, 8, 7] } else { [2, 0, 0] });
 
     let mut offset = HEADER;
     for y in (0..height).step_by(4) {
@@ -127,6 +170,33 @@ mod tests {
     use image::Rgba;
 
     #[test]
+    fn exact_palette_preserves_all_alpha_values() {
+        let image = RgbaImage::from_fn(256, 2, |x, y| {
+            Rgba([x as u8, 17, 99, if y == 0 { x as u8 } else { 255 }])
+        });
+        let data = encode(&image);
+        assert_eq!(&data[8..12], &[1, 8, 0, 0]);
+        assert_eq!(data.len(), HEADER + 1024);
+        for (i, p) in image.pixels().enumerate() {
+            let at = 148 + usize::from(data[HEADER + i]) * 4;
+            assert_eq!(
+                [data[at + 2], data[at + 1], data[at], data[HEADER + 512 + i]],
+                p.0
+            );
+        }
+    }
+
+    #[test]
+    fn extra_color_falls_back_to_blocks() {
+        let mut image = RgbaImage::from_fn(256, 4, |x, _| Rgba([x as u8, 0, 0, 255]));
+        assert_eq!(&encode(&image)[8..11], &[1, 0, 0]);
+        image.put_pixel(0, 1, Rgba([0, 1, 0, 255]));
+        assert_eq!(&encode(&image)[8..11], &[2, 0, 0]);
+        image.put_pixel(0, 1, Rgba([0, 1, 0, 0]));
+        assert_eq!(&encode(&image)[8..11], &[2, 8, 7]);
+    }
+
+    #[test]
     fn opaque_bc1_blocks_are_top_down() {
         let image = RgbaImage::from_fn(4, 8, |_, y| {
             if y < 4 {
@@ -135,7 +205,7 @@ mod tests {
                 Rgba([0, 0, 255, 255])
             }
         });
-        let data = encode(&image);
+        let data = blocks(&image, false);
         assert_eq!(&data[0..12], b"BLP2\x01\0\0\0\x02\0\0\0");
         assert_eq!(&data[20..24], &(HEADER as u32).to_le_bytes());
         assert_eq!(&data[84..88], &16u32.to_le_bytes());
@@ -150,7 +220,7 @@ mod tests {
         let mut image = RgbaImage::new(8, 4);
         image.put_pixel(0, 0, Rgba([255, 255, 255, 255]));
         image.put_pixel(1, 0, Rgba([255, 255, 255, 219]));
-        let data = encode(&image);
+        let data = blocks(&image, true);
         assert_eq!(&data[8..12], &[2, 8, 7, 0]);
         assert_eq!(&data[HEADER..HEADER + 3], &[255, 0, 0b01010000]);
         assert_eq!(&data[HEADER + 16..], &[0; 16]);

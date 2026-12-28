@@ -16,7 +16,7 @@ export interface KumiConfig {
     readonly devEntry?: string;
     /**
      * Project-relative globs for imported PNG artwork (at least 65,536 pixels).
-     * Opts into lossy BLP2 compression in dev and release. Omit for lossless TGA.
+     * Enables BLP2 in dev and release. More than 256 RGB colors require lossy compression. Omit for lossless TGA.
      */
     readonly textureCompression?: readonly string[];
     /**

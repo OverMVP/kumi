@@ -308,6 +308,8 @@ Use a token default or an inline fallback for every variable. Place the rule on 
 
 The [starter Glyph](../templates/addon/src/shared/ui/Glyph.tsx) resolves `Gear` through the same [artwork helper](../templates/addon/src/shared/api/native-art.ts) as the footer dot. It also shows how to import `close.png` from source. Kumi converts an imported PNG into a WoW texture during the build. The `Assets/` folder is copied as supplied.
 
+Use `textureCompression: ["src/art/**/*.png"]` in `kumi.config.ts` to build matching PNG imports of at least 65,536 pixels as BLP2 in both modes. Up to 256 RGB colors fit in an exact palette with optional 8-bit alpha. Larger palettes use lossy BC1 or BC3, retaining image dimensions and flipbook cells. Leave masks and text outside these patterns when exact pixels matter. Omit the option for the default lossless TGA output.
+
 Use an imported image with known dimensions for `object-fit: cover` or `contain`. Position the artwork with keywords or percentages. Cover crops the usable texture coordinates, including padded assets. Contain fits within a flow cell or a standalone centered or full-parent box. Put custom native anchors on the containing frame.
 
 Up to eight background images paint from front to back in declaration order. The bottom image accepts `background-size` and `background-position` for local TGA files in Assets. Overlays fill the box. Use one background image for state changes. Blend modes on image and texture elements are normal, plus-lighter and multiply. Grayscale is a native on/off switch. Mirror accepts x, y or both. Explicit texture coordinates take precedence.
