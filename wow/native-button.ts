@@ -5,14 +5,14 @@ import { derived, ref, type ReadonlyRef, type SignalRef } from "../src/reactivit
 import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { ElementStyleInput } from "./element-events";
-import { asTexture, canAccessRegion, canWriteRegion, readFrameHeight, readFrameScale, readFrameWidth } from "./frame-access";
+import { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, readFrameHeight, readFrameScale, readFrameWidth } from "./frame-access";
 import type { Button, Frame } from "./frames";
 import { nativeAnchorRepairFrames, type StageInitialLayout } from "./layout-view";
 import { rawField, setRawField, weakKeys } from "./lua-table";
 import { api, reveal } from "./native";
 import { createNativeButtonLayer } from "./native-button-layer";
 import { hookScript, hookSecureMethod, restoreReplacedScriptHook } from "./native-hooks";
-import { buttonFill } from "./native-rail-placement";
+import { buttonFill, canPlaceStockRailInCombat } from "./native-rail-placement";
 import { visitNativeFontStrings } from "./native-window-art";
 import { createNativeWindowSkin, type NativeWindowSkin } from "./native-window-skin";
 import { createProtectedLayoutUpdate, finishProtectedRestore } from "./protected-layout";
@@ -210,6 +210,12 @@ export function bindStockButton(this: void, visual: Button, binding: StockButton
     if (!update.ok) return update;
     const request = update.value.request;
     function enqueuePlacement(this: void) {
+        // First placement can run a frame after login, already in lockdown. Rail
+        // placement checks the entire anchor chain before writing any button.
+        if (active && rail && isCombatLocked() && canPlaceStockRailInCombat(rail)) {
+            const failure = place();
+            if (failure || state.ready.value) return failure;
+        }
         const placed = request();
         if (!placed.ok) return placed;
     }
