@@ -92,6 +92,10 @@ export async function readProject(workspace) {
     if (icon !== undefined && (!existsSync(join(workspace, icon)) || icon.includes(".."))) {
         throw problem("addon.icon must name a texture inside the project, such as Assets/Art/Icon.tga");
     }
+    const textureCompression = config.textureCompression ?? [];
+    if (!Array.isArray(textureCompression) || textureCompression.some(pattern => typeof pattern !== "string" || !pattern.trim())) {
+        throw problem("textureCompression must be an array of non-empty glob patterns");
+    }
     const pluginState = config.pluginState ?? "account";
     if (pluginState !== "account" && pluginState !== "character") throw problem('pluginState must be "account" or "character"');
 
@@ -134,7 +138,7 @@ export async function readProject(workspace) {
         }
     }
     return {
-        name, pluginState, plugins, icon, devEntry,
+        name, pluginState, plugins, icon, devEntry, textureCompression,
         addon: {
             title: text(addon.title, "addon.title", true), notes: text(addon.notes, "addon.notes"),
             author: text(addon.author, "addon.author"), version: text(addon.version, "addon.version"),

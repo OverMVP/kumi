@@ -135,6 +135,12 @@ Enable **MyAddon** in WoW and enter `/myaddon`. Press **Wave** while your charac
 
 [Make your first edit](docs/getting-started.md#make-your-first-change) · [Build from a checkout](CONTRIBUTING.md#try-a-local-sdk-build)
 
+### Compress large textures
+
+Add `textureCompression: ["src/art/**/*.png"]` to the top level of `kumi.config.ts` to compress matching PNG imports in both dev and release builds. Patterns use forward slashes relative to the project root. The compiler emits BLP2 with BC1 for opaque images and BC3 for images with transparency. It keeps the original resolution, power-of-two padding and animation grid.
+
+Block compression is lossy. Use it for artwork and flipbooks, and keep masks, text and pixel art outside the selected paths. Images under 65,536 pixels and unselected imports retain their usual format. Omit the option to disable compression.
+
 ## Build with your AI assistant
 
 The starter includes [seven skills](templates/addon/.agents/skills/), [AGENTS.md](templates/addon/AGENTS.md) and [CLAUDE.md](templates/addon/CLAUDE.md). They cover features, UI, state, plugins, WoW API calls, debugging and code review.
