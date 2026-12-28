@@ -182,17 +182,15 @@ export function TargetHud() {
 **`src/modules/target/target.module.ts`**
 
 ```ts
-import { Module, ModuleType } from "@kumi/core";
+import { Module } from "@kumi/core";
 import { TargetHud } from "./ui/TargetHud";
 
 @Module({
     id: "target",
-    providers: [],
     // This view only paints its own unprotected text and health bar.
     views: [{ component: TargetHud, combatUpdates: true }],
-    exports: {},
 })
-export class TargetModule extends ModuleType {}
+export class TargetModule {}
 ```
 
 `combatUpdates: true` lets an existing view update its own visuals in combat. Keep [protected input and borrowed frames](docs/modules-and-services.md#updating-a-visual-hud-during-combat) in a separate view.

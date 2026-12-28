@@ -242,7 +242,7 @@ export function moduleResolution(state, context, analysis) {
                         || ts.isSatisfiesExpression(argument))) argument = argument.expression;
                     if (argument && ts.isObjectLiteralExpression(argument) && argument.properties.some(property =>
                         ts.isPropertyAssignment(property) && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
-                        && property.name.text === "providers")) return moduleInitializer(node.arguments[0]);
+                        && (property.name.text === "providers" || property.name.text === "id"))) return moduleInitializer(node.arguments[0]);
                 }
                 if (target.name === "defineStore" && declaration && (node.arguments.length === 2 || node.arguments.length === 3)
                     && sdkPath(declaration) === "state/setup-store.ts") {

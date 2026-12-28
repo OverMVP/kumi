@@ -1,3 +1,4 @@
+import type { RegisteredPath } from "@kumi/core";
 import { createContext } from "../src/context";
 import type { ReadonlyRef } from "../src/reactivity";
 import { fail, ok, type Protect, type Result } from "../src/result";
@@ -16,7 +17,7 @@ export function withNavigation<Path extends string, View>(this: void, navigation
     return context.run(navigation, render, protect);
 }
 
-export function useNavigation<Path extends string = string>(this: void): Result<Navigation<Path>> {
+export function useNavigation<Path extends string = RegisteredPath>(this: void): Result<Navigation<Path>> {
     const navigation = context.use();
     return navigation === undefined ? missingNavigation : ok(navigation as Navigation<Path>);
 }

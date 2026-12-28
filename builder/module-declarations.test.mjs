@@ -464,3 +464,14 @@ test("renamed module markers preserve diagnostics on subsequent source lines", (
     assert.throws(() => transformModuleDeclarations(ts, "party.ts", source.replace('"party"', 'getId()')),
         /party\.ts:3:9:/);
 });
+
+test("plain feature classes accept omitted providers and exports", () => {
+    const source = 'import { Module } from "@kumi/core";\n@Module({ id: "plain" })\nexport class Plain {}';
+    for (const result of [fixture({ "plain.ts": source }).transform("plain.ts"),
+        viteModuleDeclarations(ts).transform(source, "/plain.ts")]) {
+        assert.match(result, /export const Plain = __kumiDefineModule\(/);
+        assert.doesNotMatch(result, /@Module|class Plain/);
+    }
+    const invalid = source.replace("class Plain {}", "class Plain extends Other {}");
+    assert.throws(() => fixture({ "plain.ts": invalid }).transform("plain.ts"), /ModuleType/);
+});

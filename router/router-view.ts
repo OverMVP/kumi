@@ -1,3 +1,4 @@
+import type { RegisteredPath } from "@kumi/core";
 import { createContext } from "../src/context";
 import { createElement, type Element, type UIElement } from "../src/elements";
 import { jsxMap } from "../src/keyed-list";
@@ -13,7 +14,7 @@ import { useSuspenseBoundary, type Suspension } from "./suspense";
 
 /** A page the window can show: a file route or a page a module added. */
 export interface RoutePage {
-    readonly path: string;
+    readonly path: RegisteredPath;
     readonly title: string;
     readonly order: number;
 }

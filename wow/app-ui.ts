@@ -1,3 +1,4 @@
+import type { RegisteredPath } from "@kumi/core";
 import { hostFrames } from "../src/frame-scheduler";
 import { createContext } from "../src/context";
 import { createElement } from "../src/elements";
@@ -25,7 +26,7 @@ export type AppTheme = Omit<NativeViewOptions, "rootLayer" | "bindings" | "manua
     | "rootBackdrop" | "rootScale" | "unanchoredRoot" | "portalRoot" | "unprotectedOnly" | "completeStagedMount">;
 
 interface FileRouter {
-    readonly pages: OwnedReadonlyArray<{ readonly path: string; readonly title?: string; readonly order?: number }>;
+    readonly pages: OwnedReadonlyArray<{ readonly path: RegisteredPath; readonly title?: string; readonly order?: number }>;
     has(this: void, path: string): boolean;
     render(this: void, path: string, context: object): ReturnType<ViewComponent> | undefined;
 }
@@ -63,7 +64,7 @@ let app: AppContext | undefined;
 const windowState = ref<WindowState | undefined>(undefined);
 const windowOpen = ref(false);
 const windowOpening = ref(false);
-const windowPath = ref<string | undefined>(undefined);
+const windowPath = ref<RegisteredPath | undefined>(undefined);
 const viewContext = createContext<ViewHost>();
 
 /** @internal The running addon, for hooks such as useEvent. */
@@ -71,7 +72,7 @@ export function appContext(this: void): AppContext | undefined {
     return app;
 }
 
-function routeExists(path: string) {
+function routeExists(path: string): path is RegisteredPath {
     const state = windowState.value;
     if (state === undefined) return false;
     if (state.router.has(path)) return true;
@@ -264,7 +265,7 @@ export const useWindow = defineStore("kumi/window", () => {
         return mergePages(state.filePages, rows);
     });
 
-    function open(this: void, path?: string): Result<void> {
+    function open(this: void, path?: RegisteredPath): Result<void> {
         return openWindow(path);
     }
 
@@ -272,7 +273,7 @@ export const useWindow = defineStore("kumi/window", () => {
         closeWindow();
     }
 
-    function toggle(this: void, path?: string): Result<void> {
+    function toggle(this: void, path?: RegisteredPath): Result<void> {
         if ((windowOpen.value || windowOpening.value) && (path === undefined || path === windowPath.value)) {
             closeWindow();
             return ok(undefined);
@@ -280,7 +281,7 @@ export const useWindow = defineStore("kumi/window", () => {
         return openWindow(path);
     }
 
-    function navigate(this: void, path: string): Result<void> {
+    function navigate(this: void, path: RegisteredPath): Result<void> {
         return navigateSettings(path);
     }
 

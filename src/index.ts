@@ -61,3 +61,8 @@ export * from "./transition";
 // Generated imports also use the historical core alias in existing addon configs.
 export { defineModule } from "./module";
 export { jsxList, jsxMap } from "./keyed-list";
+
+/** Augment with generated file routes and any additional module page paths. */
+export interface RouteRegistry {}
+export type RegisteredPath = keyof RouteRegistry extends never ? string
+    : Extract<RouteRegistry[keyof RouteRegistry], string>;
