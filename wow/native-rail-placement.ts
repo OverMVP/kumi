@@ -126,3 +126,22 @@ export function createNativeRailPlacement(this: void, kind: StockButtonRailKind)
 
     return { invalidate, place, release };
 }
+
+const layouts: Partial<Record<StockButtonRailKind, ReturnType<typeof createNativeRailPlacement>>> = {};
+
+export function stockRailLayout(this: void, kind: StockButtonRailKind) {
+    return layouts[kind] ??= createNativeRailPlacement(kind);
+}
+
+// Custom layouts may touch unrelated protected frames. Only opt in our two
+// stock rails, including siblings that share the same chain of anchors.
+export function canPlaceStockRailInCombat(this: void, layout: object) {
+    const kind = layout === layouts.micro ? "micro" : layout === layouts.bags ? "bags" : undefined;
+    if (!kind) return false;
+    const snapshot = readStockButtonRail(kind);
+    if (!snapshot || !canWriteRegion(snapshot.host)) return false;
+    for (const { button } of snapshot.buttons as OwnedReadonlyArray<StockRailButton>) {
+        if (!canWriteRegion(button)) return false;
+    }
+    return true;
+}
