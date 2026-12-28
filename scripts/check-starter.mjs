@@ -60,7 +60,7 @@ function checkFirstRun() {
         forms: ["ts", "css", "tsx", "diff", "diff"],
         styling: ["css", "tsx"],
         animation: ["ts", "diff", "diff", "diff"],
-        search: ["ts", "css", "tsx", "diff", "diff", "diff", "diff", "diff", "diff", "diff"],
+        search: ["ts", "css", "tsx", "diff", "diff", "diff", "diff", "diff", "diff", "diff", "diff"],
         components: ["css", "tsx", "diff", "diff", "diff", "css", "tsx", "tsx", "css", "tsx"],
     };
     for (const [name, kinds] of Object.entries(chapters)) {
