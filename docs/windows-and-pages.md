@@ -34,7 +34,7 @@ export default function SettingsPage() {
 **`src/app/app.module.ts`**
 
 ```ts
-import { Module, ModuleType } from "@kumi/core";
+import { Module } from "@kumi/core";
 import { router } from "@kumi/routes";
 import { GreetingModule } from "../modules/greeting/greeting.module";
 import { useCommands } from "./commands.store";
@@ -44,12 +44,10 @@ import { AppWindow } from "./layout/AppWindow";
 @Module({
     id: "app",
     imports: [GreetingModule],
-    providers: [],
     stores: [useCommands],
     window: { routes: router, layout: AppWindow, width: 460, height: 360, start: "/home" },
-    exports: {},
 })
-export class AppModule extends ModuleType {}
+export class AppModule {}
 ```
 
 This is the unmodified root. Keep any additional imports from the [target HUD](../README.md#target-health-hud). `npm run check` and `npm run build` regenerate `@kumi/routes` from the route files. The window owns the initial placement and dimensions. Match its size to the shell in [AppWindow.module.css](../templates/addon/src/app/layout/AppWindow.module.css).
@@ -105,3 +103,7 @@ The [Playtime plugin](plugins.md) registers `/playtime` through its module's `pa
 ## Views on screen
 
 A module's `views` stay independent of the window. Closing Home leaves the greeting HUD visible. A protected view can require a delay until combat ends. See [visual updates in combat](modules-and-services.md#updating-a-visual-hud-during-combat).
+
+## Typed navigation
+
+The starter registers the generated `RoutePath` union from `@kumi/routes/paths` in [routes.d.ts](../templates/addon/src/app/routes.d.ts). Run `kumi check` after adding or moving pages. TypeScript checks window paths, navigation, links and the initial page. Add module pages such as `/playtime` to the registry alongside file routes. Existing projects can copy the declaration and remove or replace the starter plugin entry. Without a registry, paths remain strings.

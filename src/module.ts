@@ -33,7 +33,9 @@ export interface ModuleDeclaration<Exports extends object> {
 declare const moduleExports: unique symbol;
 
 type DecoratedModule<Exports extends object> = abstract new () => { readonly [moduleExports]: Readonly<Exports> };
-type ModuleDependency<Exports extends object> = ModuleDeclaration<Exports> | DecoratedModule<Exports>;
+type PlainModule = abstract new () => { readonly [moduleExports]?: never };
+type ModuleDependency<Exports extends object> = ModuleDeclaration<Exports> | DecoratedModule<Exports>
+    | (keyof Exports extends never ? PlainModule : never);
 
 export declare abstract class ModuleType<Definition extends { readonly exports: ServiceExports } =
     { readonly exports: Record<never, never> }> {
@@ -89,18 +91,18 @@ export interface ModuleMetadata extends ModuleUi {
     readonly id: string;
     readonly imports?: readonly ModuleDependency<object>[];
     readonly feature?: boolean;
-    /** Services owned by the module. Use an empty array if it owns none. */
-    readonly providers: readonly ProviderDeclaration[];
+    /** Services owned by the module. Defaults to an empty list. */
+    readonly providers?: readonly ProviderDeclaration[];
     /** Stores this module owns. They open when the module activates, and their setup can inject the module's services. */
     readonly stores?: readonly AnyStoreFactory[];
-    /** Public service tokens. Use an empty object for a module without public services. */
-    readonly exports: ServiceExports;
+    /** Public service tokens. Defaults to no public services. */
+    readonly exports?: ServiceExports;
 }
 
 interface DeclarativeModuleOptions<Providers extends readonly ProviderDeclaration[], Exports extends ServiceExports,
     InferConstructor extends boolean = false> extends ModuleMetadata {
-    readonly providers: Providers & NoInfer<CheckedProviders<Providers, InferConstructor>>;
-    readonly exports: Exports;
+    readonly providers?: Providers & NoInfer<CheckedProviders<Providers, InferConstructor>>;
+    readonly exports?: Exports;
 }
 
 /** Mark a class whose constructor tokens are resolved by the build. */
@@ -110,14 +112,19 @@ export declare function Injectable(): <Target extends abstract new (...dependenc
 export declare function Inject<Value extends object>(token: ServiceToken<Value>):
     (this: void, target: object, propertyKey: string | symbol | undefined, parameterIndex: number) => void;
 
+type NoExports = Record<never, never>;
+type ModuleDecorator<Exports extends ServiceExports> = <Target extends DecoratedModule<PublicServices<Exports>> | PlainModule>(this: void, target: Target &
+    (Target extends DecoratedModule<object>
+        ? PublicServices<Exports> extends InstanceType<Target>[typeof moduleExports] ? unknown : never
+        : keyof Exports extends never ? unknown : never)) => void;
+
 /** Build-time declaration. The build replaces a decorated class with its module descriptor. */
-export declare function Module<const Providers extends readonly ProviderDeclaration[], const Exports extends ServiceExports>(
+export declare function Module<const Providers extends readonly ProviderDeclaration[], const Exports extends ServiceExports = NoExports>(
     definition: DeclarativeModuleOptions<Providers, Exports, true>,
-): <Target extends DecoratedModule<PublicServices<Exports>>>(this: void, target: Target &
-    (PublicServices<Exports> extends InstanceType<Target>[typeof moduleExports] ? unknown : never)) => void;
+): ModuleDecorator<Exports>;
 
 /** @internal Used by the build and by legacy module declarations. */
-export function defineModule<const Providers extends readonly ProviderDeclaration[], const Exports extends ServiceExports>(
+export function defineModule<const Providers extends readonly ProviderDeclaration[], const Exports extends ServiceExports = NoExports>(
     definition: DeclarativeModuleOptions<Providers, Exports>,
 ): ModuleDeclaration<PublicServices<Exports>>;
 export function defineModule<Dependencies extends Record<string, ModuleDependency<object>>, Exports extends ServiceExports>(
@@ -137,10 +144,10 @@ export function defineModule<
     definition: ModuleOptions<Dependencies, Providers, Exports> | ModuleDefinition<Values, Exports>
         | ServiceModuleOptions<Dependencies, ServiceTokens> | DeclarativeModuleOptions<readonly ProviderDeclaration[], ServiceTokens>,
 ): ModuleDeclaration<Exports | PublicServices<ServiceTokens>> | Module<Exports> {
-    if (!("providers" in definition)) return { exports: definition.exports({ services: definition.imports }) };
+    if (!("id" in definition)) return { exports: definition.exports({ services: definition.imports }) };
     if (typeof definition.providers !== "function") {
         const module = definition as DeclarativeModuleOptions<readonly ProviderDeclaration[], ServiceTokens>;
-        return createServiceModule(module.id, module.imports ?? [], module.providers, module.exports, module.feature, module.stores, module);
+        return createServiceModule(module.id, module.imports ?? [], module.providers ?? [], module.exports ?? ({} as ServiceTokens), module.feature, module.stores, module);
     }
     const legacy = definition as ModuleOptions<Dependencies, Providers, Exports> | ServiceModuleOptions<Dependencies, ServiceTokens>;
     return {

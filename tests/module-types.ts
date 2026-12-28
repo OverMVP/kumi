@@ -74,3 +74,24 @@ class MissingContractModule extends ModuleType {}
     view: [],
 })
 class InvalidManifestModule extends ModuleType {}
+
+@Module({ id: "tests/plain" })
+class PlainModule {}
+
+@Module({ id: "tests/composition", imports: [PlainModule, ScopedModule], providers: [ScopeDependency] })
+class CompositionModule {}
+
+// @ts-expect-error Explicit type arguments cannot add services to a plain module.
+modules.resolve<{ service: ScopeDependency }>(PlainModule);
+const plain = modules.resolve(CompositionModule);
+if (plain.ok) {
+    // @ts-expect-error Imported services are not implicitly re-exported.
+    plain.value.service;
+}
+@Module({ id: "tests/legacy-base" })
+class LegacyBase extends ModuleType {}
+modules.resolve(LegacyBase);
+
+// @ts-expect-error A plain class cannot infer an instance surface from decorator metadata.
+@Module(scopedMetadata)
+class UntypedExports {}

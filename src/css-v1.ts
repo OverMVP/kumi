@@ -69,6 +69,8 @@ export interface CssV1Style {
     /** @internal A hint for the final border after class and inline styles are combined. */
     borderPaint?: CssBorderPaintPlan;
     borderRadius?: number;
+    /** @internal Automatically packed CSS geometry. A theme resolver takes precedence. */
+    readonly roundedAssets?: { readonly directory: string; readonly limit: number; readonly exact: boolean; readonly outline: boolean };
     backgroundImage?: StatePaint["backgroundImage"];
     backgroundLayers?: readonly NonNullable<StatePaint["backgroundImage"]>[];
     backgroundSize?: "cover" | "contain";

@@ -56,7 +56,8 @@ export interface InitialViewStages {
 export function stageInitialRows(this: void, stages: InitialViewStages, mount: MountKeyedList): MountKeyedList {
     return <View>(scope: RuntimeScope, host: ListHost<View>) => {
         interface Row { view?: View }
-        const pending = ownedArray<{ row: Row; tree: UIElement; owner: RuntimeScope }>();
+        interface PendingRow { row: Row; tree: UIElement; owner: RuntimeScope }
+        const pending = ownedArray<PendingRow>();
         let collecting = true;
         let published = false;
         let latest: readonly Row[] = [];
@@ -90,14 +91,15 @@ export function stageInitialRows(this: void, stages: InitialViewStages, mount: M
             publish(latest);
             latest = [];
         });
-        for (let index = pending.length - 1; index >= 0; index--) {
-            const item = pending[index];
+        // Each queued callback owns its row even after the staging buffer is cleared.
+        const enqueue = (item: PendingRow) => {
             stages.push(item.owner, () => {
                 const result = host.mount(item.tree, item.owner);
                 if (!result.ok) return result;
                 item.row.view = result.value;
             });
-        }
+        };
+        for (let index = pending.length - 1; index >= 0; index--) enqueue(pending[index]);
         pending.length = 0;
     };
 }

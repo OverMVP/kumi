@@ -381,7 +381,7 @@ Use a container query for the available width inside a window. For project-wide 
 
 The starter defines its palette in [tokens.css](../templates/addon/src/shared/styles/tokens.css). Use `var(--color-text)` to read a token. The settings footer overrides `--status-color` locally through `cssVars`. Its descendants inherit the value and the dot supplies a hex fallback. A variable needs a token default or an inline fallback with the right unit.
 
-The [app theme](../templates/addon/src/app/theme.ts) sets shared fonts, rounded textures and range artwork.
+The [app theme](../templates/addon/src/app/theme.ts) sets shared fonts and range artwork.
 
 ## States
 
@@ -414,13 +414,13 @@ depends on the client and font.
 
 ## Box decorations
 
-The default CSS registry accepts integer `border-radius` values from 0 to 70 px, including live CSS variables. Supply matching masks for the positive radii used by your addon. A custom `radii` registry can restrict or extend the range.
+The default CSS registry accepts integer `border-radius` values from 0 to 70 px, including live CSS variables. The builder supplies the masks for these radii under `KumiGenerated/Rounded` and shares identical slices across styles. A fixed radius on its own packs one fill and one matching stroke so another class can supply the border. On plain solid controls with a uniform 1px border the generated fill and stroke use the same logical radius at every UI scale. Images and independent edges keep the device-pixel renderer. A custom `radii` registry can restrict or extend the range.
 
 Decorations add no layout space and no input frames. Square outlines support live thickness, offset and tint. The builder bakes rounded outlines, an outer shadow (x, y, optional blur and spread, color) and per-corner masks into stretchable slices. The shadow uses a distance falloff and a transparent interior. These shapes use build-time geometry and live color. Use fixed pixel radii in top-left, top-right, bottom-right, bottom-left order or set individual corners. Per-corner strokes require a uniform border. A border image uses one integer slice for all sides and stretches across the frame. Use a transparent center in the source.
 
 Square fills and `1px` borders use solid paint across the whole box. For wider square borders, the rectangular clip applies to the border bands alone. An authored `mask-image` still applies to the background image.
 
-On an unprotected frame, a uniform `1px` border with an explicit radius can use a host-provided outline that is one physical pixel thick. Its color can come from a CSS variable or a state. Background gradients and textures share a rounded mask unless the style supplies its own mask. The compiler's radius list and the art provided by a theme are separate constraints. The starter provides complete round textures at 4, 6, 8 and 11 px. Check [native-art.ts](../templates/addon/src/shared/api/native-art.ts) before choosing another radius.
+A uniform `1px` border on an unprotected frame uses a one-device-pixel outline when both caps fit. The builder includes scaled variants up to twice the declared radius, capped at 70. Other scales fall back to masked edges. Color changes reuse the same geometry. For custom artwork or a larger radius registry, provide `AppTheme.rounded` with `createRoundedTextures`. This overrides the generated resolver.
 
 ## Native motion
 

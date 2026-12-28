@@ -79,7 +79,12 @@ const metadata = {
 export class GreetingModule extends ModuleType<typeof metadata> {}
 ```
 
-There are two export lists. TypeScript exports let a route import `GreetingSettings` through the module's public entry. The metadata's `exports` make a service available for injection by importing modules. `ModuleType<typeof metadata>` carries those service types to consumers. A module with no exported services can use `ModuleType` directly.
+There are two export lists. TypeScript exports let a route import `GreetingSettings` through the module's public entry. The metadata's `exports` make a service available for injection by importing modules. `ModuleType<typeof metadata>` carries those service types to consumers. Both `providers` and `exports` are optional. Omit either when empty. A module that keeps its services private can be a plain class. Existing subclasses of `ModuleType` still work.
+
+```ts
+@Module({ id: "home" })
+export class HomeModule {}
+```
 
 | Field | Meaning |
 | --- | --- |

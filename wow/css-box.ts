@@ -1,3 +1,4 @@
+import { cssRoundedTextures, useLogicalSlices } from "./css-rounded";
 import { bindingComputed } from "../src/reactivity";
 import type { Element, NativeStyle } from "../src/elements";
 import type { OwnedRecord } from "../src/owned-collections";
@@ -27,6 +28,10 @@ export function hasCssSurface(this: void, style: NativeStyle, paint?: NativePain
 export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle, paint: NativePaintState | undefined,
     rounded: CssSurfaceOptions["rounded"], environment?: StyleEnvironment, live?: ReadCssStyle, nativeRoundedArt?: true): Result<CssSurface> {
     const image = style.backgroundImage !== undefined || paint?.usesBackgroundImage === true;
+    if (rounded === undefined && style.roundedAssets !== undefined) {
+        rounded = cssRoundedTextures(style.roundedAssets);
+        if (!image && useLogicalSlices(style)) nativeRoundedArt = true;
+    }
     const radius = nativeRoundedArt !== true && live === undefined ? reveal(style.borderRadius) : undefined;
     const fixedRadius = typeof radius === "number" && Number.isFinite(radius) && radius >= 0 ? radius : undefined;
     const fixedFillRadius = !image && rounded?.applyExactFill !== undefined && style.border === undefined && fixedRadius !== 0

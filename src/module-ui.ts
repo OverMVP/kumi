@@ -1,3 +1,4 @@
+import type { RegisteredPath } from "./index";
 import { createElement, type UIElement } from "./elements";
 import { jsxMap } from "./keyed-list";
 import { ownedArray, ownedMap, type OwnedReadonlyArray } from "./owned-collections";
@@ -36,7 +37,7 @@ export interface ModuleReplacement {
 /** A page a module adds to the addon window while it is active. */
 export interface ModulePage {
     /** The page's path in the window, such as `"/history"`. */
-    readonly path: string;
+    readonly path: RegisteredPath;
     readonly title: string;
     readonly component: ViewComponent;
     /** Position among the window's pages. Lower values come first. */
@@ -52,7 +53,7 @@ export interface ModuleWindow {
     readonly width: number;
     readonly height: number;
     /** The page to open first. Defaults to the first file route. */
-    readonly start?: string;
+    readonly start?: RegisteredPath;
     /** Build the first unprotected window across frames, then reveal it once layout is ready. */
     readonly mount?: "staged";
     /** Hide the window in combat and restore its previous page when combat ends. */

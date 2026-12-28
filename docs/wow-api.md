@@ -282,7 +282,7 @@ Set one anchor with `anchorNativeRegion(region, point, target, relative, x, y)`,
 
 ## Assets and fonts
 
-`createRoundedTextures` and `createLocaleFont` from `@kumi/wow` build the theme's textures and fonts. See `src/shared/api/native-art.ts` in a new project.
+The starter uses `createLocaleFont` from `@kumi/wow`. Compiled CSS supplies `border-radius` textures automatically. Use `createRoundedTextures` and `AppTheme.rounded` to override the default resolver with custom artwork.
 
 A `<texture>` shows one cell of a sprite sheet through `texCoords`: the left, right, top and bottom of the part to draw, in the order of the native `SetTexCoord`. Pass a binding and the texture moves to another cell with one native write, with no new texture and no animation group. An imported PNG is padded to a power of two, and its `uMax` and `vMax` say how much of the padded texture the picture fills, so scale the cells by them.
 
