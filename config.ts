@@ -16,7 +16,8 @@ export interface KumiConfig {
     readonly devEntry?: string;
     /**
      * Project-relative globs for imported PNG artwork (at least 65,536 pixels).
-     * Enables BLP2 in dev and release. More than 256 RGB colors require lossy compression. Omit for lossless TGA.
+     * Forever keeps up to 256 RGB colors in lossless TGA. Retail can use indexed BLP2.
+     * Larger palettes use lossy BC1 or BC3 in dev and release. Omit for lossless TGA.
      */
     readonly textureCompression?: readonly string[];
     /**

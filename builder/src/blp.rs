@@ -58,7 +58,7 @@ pub fn encode(image: &RgbaImage) -> Vec<u8> {
     indexed(image, alpha).unwrap_or_else(|| blocks(image, alpha))
 }
 
-fn blocks(image: &RgbaImage, alpha: bool) -> Vec<u8> {
+pub(crate) fn blocks(image: &RgbaImage, alpha: bool) -> Vec<u8> {
     let (width, height) = image.dimensions();
     let bytes = if alpha { 16 } else { 8 };
     let length = width.div_ceil(4) * height.div_ceil(4) * bytes;

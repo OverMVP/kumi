@@ -20,6 +20,7 @@ const { createModuleVisitor } = await import(pathToFileURL(resolve(sdkRoot, "bui
 const { moduleResolution } = await import(pathToFileURL(resolve(sdkRoot, "builder/module-resolution.mjs")).href);
 const { readableHost } = await import(pathToFileURL(resolve(sdkRoot, "builder/readable-host.mjs")).href);
 const { createStatementEmitter } = await import(pathToFileURL(resolve(sdkRoot, "builder/lower-statements.mjs")).href);
+const { textureOutput } = await import(pathToFileURL(resolve(sdkRoot, "builder/texture-output.mjs")).href);
 const entries = [entry, ...process.argv.slice(12)];
 const reportDir = process.env.KUMI_JSX_REPORT;
 const sourceSites = reportDir ? new Map() : undefined;
@@ -200,24 +201,24 @@ function writeEntry(records, index) {
     // Defer conversion until release liveness has dropped dev-only assets.
     for (let i = 0; i < records.length; i++) {
         if (!records[i].startsWith("addon-texture\t")) continue;
-        const image = textures.get(records[i].split("\t")[2]);
-        if (!image.dimensions) {
+        const [kind, id, encoded] = records[i].split("\t");
+        const image = textures.get(encoded);
+        if (!image.result) {
             const { source, hash, path, format } = image;
             const cache = checkAssets ? undefined : disk;
-            image.dimensions = cache?.restoreTexture(assets, path, format);
-            if (image.dimensions) restoredTextures++;
-            if (!image.dimensions) {
+            image.result = textureOutput(image, assets, cache, process.env.KUMI_ADDON_TARGET, forever => {
                 const args = ["image", "-", "--image-output", resolve(assets, path)];
+                if (forever) args.push("--forever-texture");
                 if (format === "tga") args.push("--image-input-tga");
                 if (checkAssets) args.push("--check");
                 const input = readFileSync(source);
                 if (createHash("sha256").update(input).digest("hex") !== hash) throw new Error("Texture changed during compilation: " + source);
-                const converted = execFileSync(pack, args, { input, encoding: "utf8", windowsHide: true });
-                image.dimensions = converted.trim().split(/\s+/u).join("\t");
-                cache?.storeTexture(assets, path, format, image.dimensions);
-            }
+                return execFileSync(pack, args, { input, encoding: "utf8", windowsHide: true });
+            });
+            if (image.result.restored) restoredTextures++;
         }
-        records[i] += "\t" + image.dimensions;
+        const { output, dimensions } = image.result;
+        records[i] = [kind, id, Buffer.from(output, "utf8").toString("hex"), dimensions].join("\t");
     }
     conversionMs += performance.now() - started;
     if (index) process.stdout.write("\0");

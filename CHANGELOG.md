@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.1
+
+- Fixed green rectangles on WoW Forever when compressing transparent effects. For PNGs with up to 256 distinct RGB colors, `--target forever` now writes lossless TGA and preserves the alpha channel. Larger palettes still use BC1 or BC3. Retail keeps its existing texture formats.
+- Cached builds now use the texture format for the selected client, including when switching between Retail and Forever. Existing `textureCompression` patterns continue to work.
+
 ## 1.9.0
 
 - Declare modules with plain classes and omit empty `providers` and `exports`. Keep `ModuleType<typeof metadata>` when exporting typed services. Existing module subclasses still work.

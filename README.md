@@ -137,7 +137,7 @@ Enable **MyAddon** in WoW and enter `/myaddon`. Press **Wave** while your charac
 
 ### Compress large textures
 
-Add `textureCompression: ["src/art/**/*.png"]` to the top level of `kumi.config.ts` to compress matching PNG imports in both dev and release builds. Patterns use forward slashes relative to the project root. The compiler stores up to 256 distinct RGB colors exactly in BLP2 with a separate alpha plane when needed. For larger palettes it uses BC1 for opaque images and BC3 for images with transparency. It keeps the original resolution, power-of-two padding and animation grid.
+Add `textureCompression: ["src/art/**/*.png"]` to the top level of `kumi.config.ts` to compress matching PNG imports in both dev and release builds. Patterns use forward slashes relative to the project root. For images with up to 256 distinct RGB colors, Forever keeps lossless TGA to preserve transparent effects. Retail can use indexed BLP2 with a separate alpha plane. For larger palettes it uses BC1 for opaque images and BC3 for images with transparency. It keeps the original resolution, power-of-two padding and animation grid.
 
 Block compression is lossy. Use it for artwork and flipbooks, and keep masks, text and pixel art outside the selected paths. Images under 65,536 pixels and unselected imports retain their usual format. Omit the option to disable compression.
 
