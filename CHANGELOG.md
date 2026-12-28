@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.0
+
+- Declare modules with plain classes and omit empty `providers` and `exports`. Keep `ModuleType<typeof metadata>` when exporting typed services. Existing module subclasses still work.
+- Register file and module pages in `RouteRegistry` to type-check navigation, links and the initial window page. Projects without a registry can still navigate by string.
+- Select imported PNG artwork with `textureCompression` in `kumi.config.ts` to emit smaller BLP2 textures in dev and release. Up to 256 RGB colors and the alpha channel are stored exactly. Larger palettes use lossy block compression. Resolution and animation grids stay unchanged.
+- CSS rounded corners and outlines now ship with the addon automatically. Custom texture resolvers remain available.
+- Fixed staged window and list callbacks sharing the last node, and kept the current page visible while the next page mounts.
+
 ## 1.8.0
 
 - Bind a passive JSX status bar to a native aura button with `applications` and `regions.applications`. WoW drives the fill even when Lua cannot read the stack count.
