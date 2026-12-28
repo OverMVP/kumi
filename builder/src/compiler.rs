@@ -327,9 +327,10 @@ impl<'a> Emitter<'a> {
                     if addon && id.parse::<usize>()? == modules + 1 =>
                 {
                     let path = decode(path)?;
-                    let hash = path
-                        .strip_prefix("KumiGenerated/Assets/")
-                        .and_then(|name| name.strip_suffix(".tga"));
+                    let hash = path.strip_prefix("KumiGenerated/Assets/").and_then(|name| {
+                        name.strip_suffix(".tga")
+                            .or_else(|| name.strip_suffix(".blp"))
+                    });
                     if !hash.is_some_and(|hash| {
                         hash.len() == 64 && hash.as_bytes().iter().all(u8::is_ascii_hexdigit)
                     }) {

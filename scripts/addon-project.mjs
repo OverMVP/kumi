@@ -194,6 +194,6 @@ export async function buildAddon(workspace, args, pack) {
         return;
     }
     await buildProject(workspace, { ...project, ...styles }, toc,
-        command => pack(command, mode), mode);
+        command => pack(command, mode, project.textureCompression), mode);
     cache?.save();
 }

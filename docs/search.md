@@ -9,10 +9,13 @@ Start with the [settings grid](styling.md) and its [animated footer](animation.m
 **`src/modules/greeting/model/finder.store.ts`**
 
 ```ts
+import type { RegisteredPath } from "@kumi/core";
 import { createSearchIndex } from "@kumi/search";
 import { defineStore, ref } from "@kumi/state";
 
-export const settingsIndex = createSearchIndex(
+type Destination = { title: string; field: string; path: RegisteredPath; aliases: string };
+
+export const settingsIndex = createSearchIndex<Destination>(
     [
         { title: "All settings", field: "", path: "/settings", aliases: "preferences" },
         { title: "Greeting", field: "style", path: "/settings", aliases: "tone pirate" },
@@ -88,9 +91,9 @@ export function FindSetting() {
     );
     onDeactivated(search.clear);
 
-    function open(path: string, field: string) {
-        finder.field = field;
-        const result = window.navigate(path);
+    function open(destination: Destination) {
+        finder.field = destination.field;
+        const result = window.navigate(destination.path);
         if (!result.ok) {
             finder.field = "";
             error.value = result.reason;
@@ -99,7 +102,7 @@ export function FindSetting() {
 
     function submit() {
         const match = search.flush();
-        if (match) open(match.path, match.field);
+        if (match) open(match);
     }
 
     type Destination = (typeof search.results.value)[number];
@@ -112,7 +115,7 @@ export function FindSetting() {
                 </Link>
             );
         }
-        return <Button label={row.title} onClick={() => open(row.path, row.field)} />;
+        return <Button label={row.title} onClick={() => open(row)} />;
     }
 
     return (
@@ -195,6 +198,15 @@ Bind the two remaining labels. The controls keep their original names and form b
 ```
 
 ## Register the page
+
+Add the page to the starter's route registry so links and navigation can refer to it.
+
+**`src/app/routes.d.ts`**
+
+```diff
+         files: RoutePath;
++        search: "/find";
+```
 
 **`src/modules/greeting/greeting.module.ts`**
 

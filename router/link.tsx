@@ -1,3 +1,4 @@
+import type { RegisteredPath } from "@kumi/core";
 import { createElement, type Binding, type UIElement, type UINode } from "../src/elements";
 import { jsxMap } from "../src/keyed-list";
 import { computed } from "../src/reactive-scope";
@@ -5,7 +6,7 @@ import type { ClassNames } from "../src/style-classes";
 import { useNavigation } from "./navigation";
 
 export interface LinkProps {
-    readonly to: string;
+    readonly to: RegisteredPath;
     readonly className?: ClassNames | ((this: void, isActive: boolean) => ClassNames | undefined);
     readonly disabled?: Binding<boolean>;
     readonly children?: UINode;

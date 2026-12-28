@@ -1,10 +1,17 @@
+import { matchesGlob } from "node:path";
+
+export function textureFormat(path, extension, data, patterns) {
+    if (extension !== "png" || data.length < 24 || data.readUInt32BE(16) * data.readUInt32BE(20) < 65536) return "tga";
+    return patterns.some(pattern => matchesGlob(path, pattern)) ? "blp" : "tga";
+}
+
 export function moduleResolution(state, context, analysis) {
     const {
         emit, text, textureIds, ids, pathsById, bindings,
     } = state;
     const {
         checker, ts, addon, resolve, workspaceRoot, inRoot, relative, rootSources, program, unsupported, options,
-        link, sdkRoot, createHash, sdkPath, realpathSync, assets, readFileSync, textures, moduleMarker, K, T,
+        link, sdkRoot, createHash, sdkPath, realpathSync, assets, readFileSync, textures, textureCompression = [], moduleMarker, K, T,
     } = context;
     const {
         addonOwnsPath, collectionConstructor, rawTableConstruction, hostGlobal, valueSymbol, nativeLuaStringCall,
@@ -82,7 +89,9 @@ export function moduleResolution(state, context, analysis) {
         if (!direct && !assets) unsupported(node, "A converted addon texture requires --addon-assets-dir");
         const data = readFileSync(source);
         const hash = createHash("sha256").update(data).digest("hex");
-        const path = direct ? relative(workspaceRoot, requested).replaceAll("\\", "/") : `KumiGenerated/Assets/${hash}.tga`;
+        const localPath = relative(workspaceRoot, requested).replaceAll("\\", "/");
+        const format = textureFormat(localPath, extension, data, textureCompression);
+        const path = direct ? localPath : `KumiGenerated/Assets/${hash}.${format}`;
         if (!textureIds.has(path)) {
             const id = ids.size + textureIds.size + 1;
             textureIds.set(path, id);
@@ -242,7 +251,7 @@ export function moduleResolution(state, context, analysis) {
                         || ts.isSatisfiesExpression(argument))) argument = argument.expression;
                     if (argument && ts.isObjectLiteralExpression(argument) && argument.properties.some(property =>
                         ts.isPropertyAssignment(property) && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
-                        && property.name.text === "providers")) return moduleInitializer(node.arguments[0]);
+                        && (property.name.text === "providers" || property.name.text === "id"))) return moduleInitializer(node.arguments[0]);
                 }
                 if (target.name === "defineStore" && declaration && (node.arguments.length === 2 || node.arguments.length === 3)
                     && sdkPath(declaration) === "state/setup-store.ts") {

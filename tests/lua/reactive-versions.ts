@@ -1,6 +1,6 @@
 import { computedSnapshot, bindingComputed } from "../../src/reactivity";
 import { bindValue } from "../../src/bindings";
-import { createElement } from "../../src/elements";
+import { createElement, type Element } from "../../src/elements";
 import { derived, ref, runUntracked, type ComputedRef, type ResultRef } from "../../src/reactivity";
 import { withReactiveScope } from "../../src/reactive-scope";
 import { fail, ok, type Result } from "../../src/result";
@@ -394,6 +394,53 @@ function testFailedComparison() {
     value(scope.dispose());
 }
 
+function testRoutePaint() {
+    const runtime = createRuntime(() => () => {}, undefined, protect);
+    const scope = runtime.scope();
+    const path = ref("/a");
+    const tree = value(value(withReactiveScope(scope, () => withRouterHost({
+        navigation: { path, navigate: next => { path.value = next; } },
+        modulePages: ref([]),
+        render: () => createElement("div", {}),
+    }, () => RouterView({}), protect))));
+    const list = tree as Element<"keyedList">;
+    const painted: (() => boolean)[] = [];
+    function visible() {
+        let count = 0;
+        for (const shown of painted) if (shown()) count++;
+        return count;
+    }
+    const failure = list.props.mount(scope, {
+        mount: (node, row) => {
+            let showing = false;
+            const read = () => showing;
+            const binding = (node as Element<"frame">).props.shown;
+            check(!bindValue(row, binding, next => { showing = next === true; }), "Attach page visibility");
+            // The keyed row is not yet attached. Hiding the old route here
+            // leaves the user with an empty viewport for a frame.
+            if (painted.length > 0) check(visible() === 1 && !read(), "Previous page stays through a cold mount");
+            list.props.stageRow?.(node, row);
+            painted.push(read);
+            return ok(true);
+        },
+        order: () => {},
+    });
+    check(!failure && visible() === 1, "The initial visit appears synchronously");
+    function step() {
+        runtime.frameJobs.step(true);
+        check(runtime.errors.value === undefined && visible() === 1, "Exactly one route remains painted");
+    }
+    path.value = "/b";
+    for (let i = 0; i < 6; i++) step();
+    check(painted.length === 2 && painted[1](), "Newly attached page replaces the first");
+    path.value = "/c";
+    step();
+    path.value = "/a";
+    for (let i = 0; i < 6; i++) step();
+    check(painted[0]() && !painted[1](), "Late readiness never covers a newer visit");
+    value(scope.dispose());
+}
+
 function testRouteActivity() {
     const runtime = createRuntime(() => () => {}, undefined, protect);
     const scope = runtime.scope();
@@ -434,3 +481,4 @@ testBindingTarget();
 testBinding();
 testFailedComparison();
 testRouteActivity();
+testRoutePaint();

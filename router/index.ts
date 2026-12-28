@@ -3,6 +3,7 @@ import { fail, ok } from "@kumi/core";
 import { ownedArray, ownedMap } from "../src/owned-collections";
 import { collectRoutes, renderRoute, type RouteLayoutProps } from "./routes";
 
+export type { RegisteredPath } from "@kumi/core";
 export type { RouteContext, RouteLayoutProps } from "./routes";
 export { useNavigation, withNavigation, type Navigation } from "./navigation";
 export { Link, type LinkProps } from "./link";

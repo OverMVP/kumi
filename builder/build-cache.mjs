@@ -33,7 +33,7 @@ export function projectCache(workspace, project, mode, target, toc) {
         "build/kumi/plugins", "build/kumi/plugins.d.ts", "tsconfig.json", "kumi.config.ts", "package.json",
         "package-lock.json", "pnpm-lock.yaml", "node_modules/typescript/package.json"];
     const packageFiles = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8")).files;
-    const seed = JSON.stringify([process.version, workspace, target, mode, toc, project.name, project.plugins, project.addon]);
+    const seed = JSON.stringify([process.version, workspace, target, mode, toc, project.name, project.plugins, project.addon, project.textureCompression]);
     const outputs = ["build/addons", "build/kumi/outputs.json"];
     try {
         const version = fingerprint(sdk, ["package.json", ...packageFiles.filter(file => file !== "builder"),

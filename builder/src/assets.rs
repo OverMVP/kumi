@@ -116,7 +116,10 @@ pub fn build(
     let png_output = output
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
-    if is_tga && !png_output && is_direct_tga(&data, width, height) {
+    let blp_output = output
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("blp"));
+    if is_tga && !png_output && !blp_output && is_direct_tga(&data, width, height) {
         publish(output, &data, check)?;
         println!("{width} {height} {width} {height}");
         return Ok(());
@@ -144,8 +147,12 @@ pub fn build(
         image::imageops::replace(&mut padded, &image, 0, 0);
         padded
     };
-    let tga = encode_tga(&texture);
-    publish(output, &tga, check)?;
+    let encoded = if blp_output {
+        crate::blp::encode(&texture)
+    } else {
+        encode_tga(&texture)
+    };
+    publish(output, &encoded, check)?;
     println!("{width} {height} {texture_width} {texture_height}");
     Ok(())
 }

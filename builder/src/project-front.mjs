@@ -27,6 +27,7 @@ const entryPath = realpathSync(entry);
 // SDK fixtures compile like an addon. Their ambient `declare` mocks bind to Lua globals.
 const testMode = mode === "test";
 const addon = mode === "addon" || testMode;
+const textureCompression = mode === "addon" ? JSON.parse(process.env.KUMI_TEXTURE_COMPRESSION || "[]") : [];
 const releaseAddon = mode === "addon" && process.env.KUMI_ADDON_MODE === "release";
 const rootSources = resolve(workspaceRoot, "src");
 const rootEntry = relative(resolve(rootSources, "app"), entryPath);
@@ -2360,7 +2361,7 @@ const {
     addonTexture, nativeImageDeclaration, moduleInitializer,
 } = moduleResolution(state, {
     checker, ts, addon, resolve, workspaceRoot, inRoot, relative, rootSources, program, unsupported, options,
-    link, sdkRoot, createHash, sdkPath, realpathSync, assets, readFileSync, textures, moduleMarker, K, T,
+    link, sdkRoot, createHash, sdkPath, realpathSync, assets, readFileSync, textures, textureCompression, moduleMarker, K, T,
 }, {
     addonOwnsPath, collectionConstructor, rawTableConstruction, hostGlobal, valueSymbol, nativeLuaStringCall,
     standardMember, knownString, knownNumber,

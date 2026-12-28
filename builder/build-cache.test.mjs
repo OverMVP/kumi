@@ -23,6 +23,8 @@ test("only reuse an unchanged standard workspace with intact outputs", t => {
     check().save();
     assert.equal(check().hit, true);
     assert.equal(check("release").hit, false);
+    const compressed = { name: "Example", plugins: [], textureCompression: ["src/art/*.png"] };
+    assert.equal(projectCache(dir, compressed, "dev", "forever", "16001").hit, false);
     writeFileSync(shared, "other");
     assert.equal(check().hit, false);
     writeFileSync(shared, "first");

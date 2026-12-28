@@ -1,4 +1,4 @@
-import { Module, ModuleType } from "@kumi/core";
+import { Module } from "@kumi/core";
 import { usePlaytimeStore } from "./model/playtime.store";
 import { PlaytimeService } from "./services/playtime.service";
 import { PlaytimeBadge } from "./ui/PlaytimeBadge";
@@ -11,6 +11,5 @@ import { PlaytimePage } from "./widgets/PlaytimePage";
     stores: [usePlaytimeStore],
     extensions: { "hud.footer": PlaytimeBadge },
     pages: [{ path: "/playtime", title: "Playtime", component: PlaytimePage, order: 20 }],
-    exports: {},
 })
-export class PlaytimeModule extends ModuleType {}
+export class PlaytimeModule {}

@@ -1,3 +1,4 @@
+import { prepareRoundedAssets } from "./css-rounded-assets.mjs";
 import { createHash } from "node:crypto";
 import { encodeRaster } from "./css-raster.mjs";
 import { prepareDecorations, encodeDecoration } from "./css-decorations.mjs";
@@ -33,6 +34,7 @@ export function prepareCssImages(classes, addonName, assets, dimensions) {
         if (style.before) prepare(style.before);
         if (style.after) prepare(style.after);
         if (style.parts) for (const part of Object.values(style.parts)) prepare(part);
+        prepareRoundedAssets(style, root, assets);
         prepareDecorations(style, image => packageImage(image, "Decorations"));
         if (style.maskImage) style.maskImage = packageImage(style.maskImage, "Masks");
         if (style.backgroundSize) {

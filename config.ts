@@ -15,6 +15,11 @@ export interface KumiConfig {
     /** Entry file under src for `kumi build --mode dev`. Release uses src/app/main.ts. */
     readonly devEntry?: string;
     /**
+     * Project-relative globs for imported PNG artwork (at least 65,536 pixels).
+     * Enables BLP2 in dev and release. More than 256 RGB colors require lossy compression. Omit for lossless TGA.
+     */
+    readonly textureCompression?: readonly string[];
+    /**
      * Optional parts that players turn on or off in the addon list, keyed by plugin ID
      * (lowercase letters, digits and dashes). Each plugin is built as its own addon folder, `<name>_<id>`.
      */

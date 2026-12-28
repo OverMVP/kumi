@@ -6,6 +6,7 @@ use std::process::{Command, ExitCode, Output, Stdio};
 use std::thread;
 
 mod assets;
+mod blp;
 mod compiler;
 mod config;
 mod entries;

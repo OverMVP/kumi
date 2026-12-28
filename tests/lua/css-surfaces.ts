@@ -1,3 +1,6 @@
+import { resolveStyleClasses } from "../../src/style-classes";
+import { mountCssSurface } from "../../wow/css-box";
+import { cssRoundedTextures } from "../../wow/css-rounded";
 import type { CssBorder } from "../../src/css-v1";
 import { fail, ok, type Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
@@ -28,6 +31,8 @@ function get<Value>(result: Result<Value>): Value {
 
 type Anchor = { point: string; reference: object; x: number; y: number };
 class NativeTexture {
+    opacity = 1;
+    SetAlpha(value: number) { this.opacity = value; }
     points: Anchor[] = [];
     all?: object;
     width?: number;
@@ -719,5 +724,61 @@ function checkImageEffects() {
     api.CreateColor = before;
 }
 checkImageEffects();
+
+function checkGeneratedCssRadius() {
+    const owner = runtime.scope();
+    const directory = "Interface/AddOns/Fixture/KumiGenerated/Rounded/";
+    const frame = new NativeFrame();
+    const style = {
+        borderRadius: 9, backgroundColor: "#142536",
+        roundedAssets: { directory, limit: 9, exact: true, outline: false },
+    };
+    const surface = get(mountCssSurface(owner, frame.native(), style, undefined, undefined));
+    const fill = frame.textures[0];
+    check(fill.path === directory + "Fill9.tga" && fill.margin === 9, "CSS supplies its own nine-slice fill without a theme");
+    surface.setBackgroundColor(0.1, 0.2, 0.5, 0.7);
+    surface.setBackgroundColor(0.2, 0.5, 0.9, 0.8);
+    check(frame.textures.length === 1 && fill.tint?.[3] === 0.8 && fill.margin === 9,
+        "A state tint reuses the same generated surface");
+
+    const custom = new NativeFrame();
+    get(mountCssSurface(owner, custom.native(), { ...style, borderRadius: 4 }, undefined, registry));
+    check(custom.textures[0].path === 104, "The theme overrides generated CSS art");
+
+    const combined = resolveStyleClasses([
+        { className: "base", border: closedBorder, backgroundColor: "#1e2b3b", borderRadius: 9,
+            roundedAssets: { directory, limit: 18, exact: false, outline: true } },
+        { className: "action", height: 49, borderRadius: 15,
+            roundedAssets: { directory, limit: 15, exact: true, outline: true } },
+    ]);
+    const button = new NativeFrame();
+    get(mountCssSurface(owner, button.native(), combined.style, undefined, undefined));
+    check(button.textures.length === 2 && button.textures[1].path === directory + "Stroke15.tga"
+        && button.textures[1].margin === 15 && button.textures[0].margin === 15,
+        "An override class keeps both edges on a single stroke, without rectangular segments");
+    const control = new NativeFrame();
+    const settings = { directory, limit: 38, exact: false, outline: true };
+    const pill = get(mountCssSurface(owner, control.native(), {
+        ...style, borderRadius: 19, roundedAssets: settings, border: closedBorder,
+    }, undefined, undefined));
+    const background = control.textures[0];
+    const stroke = control.textures[1];
+    check(background.path === directory + "Fill19.tga" && stroke.path === directory + "Stroke19.tga"
+        && background.margin === 19 && stroke.margin === 19, "Plain control uses the same logical cap for the fill and edge");
+    get(pill.setBorder(closedBorder, 0));
+    check(stroke.path === directory + "Stroke0.tga" && stroke.margin === 2, "Zero radius retains its one-pixel edge");
+    get(pill.setBorder(closedBorder, 19));
+    check(stroke.path === directory + "Stroke19.tga" && background.margin === 19, "Restoring the radius reuses the control");
+
+    const generated = cssRoundedTextures({ directory, limit: 18, exact: false, outline: true });
+    check(generated.borderOutline?.resolve(12) === directory + "Stroke12.tga"
+        && generated.borderOutline.resolveFill?.(12) === directory + "Fill12.tga", "Matching physical fill and outline");
+    check(generated.borderOutline?.resolve(19) === undefined && generated.borderOutline?.resolveFill?.(0) === undefined,
+        "Unpacked radii use the normal fallback without requesting nonexistent textures");
+    check(generated === cssRoundedTextures({ directory, limit: 18, exact: false, outline: true }),
+        "Identical plans share one resolver");
+    get(owner.dispose());
+}
+checkGeneratedCssRadius();
 
 print("CSS surfaces: " + String(checks) + " checks passed");
