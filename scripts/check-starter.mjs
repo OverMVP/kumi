@@ -238,6 +238,7 @@ function installTextureProbe() {
         const lua = ["KumiShared.lua", "KumiCheck.lua"].map(name => readFileSync(join(dir, name), "utf8")).join("\n");
         assert.ok(lua.includes(file), "Lua must reference the emitted texture");
         if (forever) {
+            assert.ok(!lua.includes(hash + ".blp"), "The linked module must use the final TGA path");
             assert.equal(data.length, 18 + 256 * 256 * 4);
             assert.deepEqual([...data.subarray(18, 22)], [0, 0, 0, 255]);
             assert.deepEqual([...data.subarray(-4)], [255, 255, 255, 0]);

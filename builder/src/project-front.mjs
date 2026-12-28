@@ -218,6 +218,11 @@ function writeEntry(records, index) {
             if (image.result.restored) restoredTextures++;
         }
         const { output, dimensions } = image.result;
+        // A linked module's cache identity and runtime path describe the same file.
+        if (output !== image.path && records[i - 1].startsWith("linked-module\t")) {
+            const key = Buffer.from("asset/" + output, "utf8").toString("hex");
+            records[i - 1] = ["linked-module", key, image.hash].join("\t");
+        }
         records[i] = [kind, id, Buffer.from(output, "utf8").toString("hex"), dimensions].join("\t");
     }
     conversionMs += performance.now() - started;
