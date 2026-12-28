@@ -80,11 +80,31 @@ pub fn direct_tga_dimensions(input: &Path) -> Result<(u32, u32), Box<dyn std::er
     Ok((width, height))
 }
 
+// Count source RGB only. Transparent power-of-two padding must not turn a
+// 256-color sprite sheet into a lossy texture. Alpha is preserved separately.
+fn fits_palette(image: &RgbaImage) -> bool {
+    let mut colors = std::collections::HashSet::with_capacity(257);
+    let mut previous = None;
+    for pixel in image.pixels() {
+        let [r, g, b, _] = pixel.0;
+        let rgb = [r, g, b];
+        if previous != Some(rgb) {
+            colors.insert(rgb);
+            if colors.len() > 256 {
+                return false;
+            }
+            previous = Some(rgb);
+        }
+    }
+    true
+}
+
 pub fn build(
     input: &Path,
     output: &Path,
     check: bool,
     tga_input: bool,
+    forever_texture: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut data = Vec::new();
     if input == Path::new("-") {
@@ -139,6 +159,8 @@ pub fn build(
         println!("{width} {height} {width} {height}");
         return Ok(());
     }
+    // Forever can display indexed BLP2 alpha sheets as solid green rectangles.
+    let use_tga = blp_output && forever_texture && fits_palette(&image);
     let (texture_width, texture_height) = (width.next_power_of_two(), height.next_power_of_two());
     let texture = if (width, height) == (texture_width, texture_height) {
         image
@@ -147,19 +169,36 @@ pub fn build(
         image::imageops::replace(&mut padded, &image, 0, 0);
         padded
     };
-    let encoded = if blp_output {
-        crate::blp::encode(&texture)
-    } else {
+    let dimensions = format!("{width} {height} {texture_width} {texture_height}");
+    if use_tga {
+        publish(&output.with_extension("tga"), &encode_tga(&texture), check)?;
+        println!("{dimensions} tga");
+        return Ok(());
+    }
+    let encoded = if !blp_output {
         encode_tga(&texture)
+    } else if forever_texture {
+        crate::blp::blocks(&texture, texture.pixels().any(|pixel| pixel[3] != 255))
+    } else {
+        crate::blp::encode(&texture)
     };
     publish(output, &encoded, check)?;
-    println!("{width} {height} {texture_width} {texture_height}");
+    println!("{dimensions}");
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forever_counts_rgb_without_alpha_or_padding() {
+        let mut sheet =
+            RgbaImage::from_fn(256, 3, |x, y| image::Rgba([x as u8, 29, 98, (x + y) as u8]));
+        assert!(fits_palette(&sheet));
+        sheet.put_pixel(0, 0, image::Rgba([0, 31, 98, 255]));
+        assert!(!fits_palette(&sheet));
+    }
 
     #[test]
     fn tga_rows_run_bottom_up_in_bgra() {

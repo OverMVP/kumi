@@ -1,6 +1,7 @@
 // Check the starter end to end: pack the SDK, create a project from the archive, check, build and run it under the WoW mock.
 // Usage: npm run check:starter -- [--target forever|retail] [--offline] [--keep] [--readme] [--course 1..9|all]
 import { applyGuideDiff, buildCourse } from "./course.mjs";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -221,6 +222,33 @@ function checkReadme() {
     if (!python) console.log("Skipped README Lua smoke runs. Install Python lupa or set KUMI_PYLIBS.");
 }
 
+// The fixture has 256 gray levels on X and 256 alpha levels on Y.
+function installTextureProbe() {
+    const png = readFileSync(join(root, "tests/support/texture-alpha.png"));
+    writeFileSync(join(project, "src/app/texture-alpha.png"), png);
+    const config = join(project, "kumi.config.ts");
+    writeFileSync(config, readFileSync(config, "utf8").replace("export default {",
+        'export default {\n    textureCompression: ["src/app/texture-alpha.png"],'));
+    const hash = createHash("sha256").update(png).digest("hex");
+    const forever = values.target === "forever";
+    const file = hash + (forever ? ".tga" : ".blp");
+    return () => {
+        const dir = join(project, "build/addons/KumiCheck");
+        const data = readFileSync(join(dir, "KumiGenerated/Assets", file));
+        const lua = ["KumiShared.lua", "KumiCheck.lua"].map(name => readFileSync(join(dir, name), "utf8")).join("\n");
+        assert.ok(lua.includes(file), "Lua must reference the emitted texture");
+        if (forever) {
+            assert.ok(!lua.includes(hash + ".blp"), "The linked module must use the final TGA path");
+            assert.equal(data.length, 18 + 256 * 256 * 4);
+            assert.deepEqual([...data.subarray(18, 22)], [0, 0, 0, 255]);
+            assert.deepEqual([...data.subarray(-4)], [255, 255, 255, 0]);
+        } else {
+            assert.equal(data.toString("ascii", 0, 4), "BLP2");
+            assert.equal(data[8], 1, "Retail retains indexed color");
+        }
+    };
+}
+
 function devBuild(cache) {
     const env = { ...process.env, KUMI_BUILD_CACHE: cache ? "1" : "0", KUMI_BUILD_TIMING: "1" };
     delete env.KUMI_JSX_REPORT;
@@ -233,7 +261,7 @@ function devBuild(cache) {
     return { log, lua: files.map(file => readFileSync(join(project, "build/addons", file), "utf8")) };
 }
 
-function checkIncrementalBuild() {
+function checkIncrementalBuild(checkTexture) {
     const cold = devBuild(true);
     assert.match(cold.lua[0], /nativeRegistry\.helpers = \{/);
     assert.match(cold.lua[0], /local function arraySlice\(/);
@@ -247,6 +275,7 @@ function checkIncrementalBuild() {
     assert.match(source, /title: "Playtime"/);
     writeFileSync(path, source.replace('title: "Playtime"', 'title: "Session time"'));
     const changed = devBuild(true);
+    checkTexture();
     assert.match(changed.log, /Kumi modules .*restored [1-9]/);
     assert.equal(changed.log.match(/Kumi Rust emission \d+ ms \(cached\)/g)?.length, 1, "Reuse only the host");
     assert.match(changed.lua[2], /"Session time"/);
@@ -295,9 +324,12 @@ function checkStarter() {
     if (values.readme) checkReadme();
     installPerformanceGuides();
     installHudGuides();
+    const checkTexture = installTextureProbe();
     writeFileSync(join(project, "src/app/FastProbe.module.css"), ".density { width: 40px; -kumi-anchor: top-right -8px 6px; }\n.compact { width: 20px; }\n");
     writeFileSync(join(project, "src/app/FastProbe.tsx"), [
         'import styles from "@kumi/styles/app/FastProbe";',
+        'import alpha from "./texture-alpha.png";',
+        'if (alpha.width !== 256) throw new Error("Missing texture");',
         'const sample = <div className={[styles.density, styles.compact]} />;',
         'if (sample.kind !== "frame" || sample.props.style?.width !== 20) throw new Error("Class precedence");',
         'if (sample.kind !== "frame" || sample.props.anchor === undefined) throw new Error("Missing CSS anchor");',
@@ -307,8 +339,9 @@ function checkStarter() {
     appendFileSync(join(project, "src/app/main.dev.ts"), '\nimport "./FastProbe";\n');
     appendFileSync(join(project, "src/app/main.ts"), '\nimport "./FastProbe";\n');
     for (const mode of ["dev", "release"]) {
-        if (mode === "dev") checkIncrementalBuild();
+        if (mode === "dev") checkIncrementalBuild(checkTexture);
         else runNpm(["run", "build", "--", "--target", values.target, "--mode", mode], project);
+        checkTexture();
         const plugin = readFileSync(join(project, "build", "addons", "KumiCheck_playtime", "KumiCheck_playtime.lua"), "utf8");
         if (!/^modules\[\d+\] = core\[\d+\]$/m.test(plugin)) {
             throw new Error(mode + " starter plugin did not reuse any host module slots");

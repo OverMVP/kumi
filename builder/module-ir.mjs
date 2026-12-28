@@ -75,7 +75,7 @@ export function incrementalIR(ts, program, workspace, sdk, mode) {
     const compiler = fingerprint(sdk, ["builder/src", "package.json",
         "builder/Cargo.toml", "builder/Cargo.lock",
         ...readdirSync(join(sdk, "builder")).filter(name => name.endsWith(".mjs") && !name.endsWith(".test.mjs")).map(name => "builder/" + name)],
-        JSON.stringify([process.version, workspace, sdk, mode, process.env.KUMI_TEXTURE_COMPRESSION]));
+        JSON.stringify([process.version, workspace, sdk, mode, process.env.KUMI_ADDON_TARGET, process.env.KUMI_TEXTURE_COMPRESSION]));
     const key = moduleKeys(ts, program, compiler);
     let previous = new Map();
     try {
