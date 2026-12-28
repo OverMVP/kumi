@@ -8,7 +8,7 @@ import { api, reveal } from "./native";
 import { NativeButton, type NativeButtonProps, type NativeButtonSource } from "./native-button";
 import { observedNativeButtonSource } from "./native-button-source";
 import { observeStockButtonRail, readStockRailButton, readStockRailHost, type StockButtonRailKind } from "./native-button-rail";
-import { createNativeRailPlacement } from "./native-rail-placement";
+import { stockRailLayout } from "./native-rail-placement";
 import { readNativeSkinRegion } from "./native-window-skin";
 
 function Root(this: void, props: NativeIntrinsicElements["div"]) {
@@ -70,10 +70,8 @@ export const GameMenuFrame = {
     Rewards: GameMenuRewards, ExternalEvent: GameMenuExternalEvent, Logout: GameMenuLogout, Exit: GameMenuExit, Return: GameMenuReturn,
 };
 
-const railLayouts = { bags: createNativeRailPlacement("bags"), micro: createNativeRailPlacement("micro") };
-
 function railButton(kind: StockButtonRailKind, name: string) {
-    const layout = railLayouts[kind];
+    const layout = stockRailLayout(kind);
     const observed = observedNativeButtonSource(
         () => readStockRailButton(kind, name),
         () => readStockRailHost(kind),

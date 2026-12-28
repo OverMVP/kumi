@@ -52,13 +52,13 @@ function methods:SetPoint(...)
     assert(not combat or not self.native)
     table.insert(self.points, {...})
 end
-function methods:ClearAllPoints() assert(not combat); self.points = {} end
+function methods:ClearAllPoints() assert(not combat or not self.native); self.points = {} end
 function methods:SetFrameStrata(value) assert(value == "MEDIUM" and not self.native) end
 function methods:SetClampedToScreen() end
 function methods:Hide() self.hidden = true end
 function methods:GetFrameStrata() return "MEDIUM" end
 function methods:GetFrameLevel() return self.level end
-function methods:SetFrameLevel(n) assert(not combat); self.level = n end
+function methods:SetFrameLevel(n) assert(not combat or not self.native); self.level = n end
 function methods:GetRegions()
     if self.count then return self.count, self.border end
 end
@@ -84,6 +84,10 @@ MicroMenu = CreateFrame("Frame", nil, MicroMenuContainer)
 BagsBar = CreateFrame("Frame", nil, UIParent)
 SocialsMicroButton = CreateFrame("Button", nil, MicroMenu)
 MainMenuBarBackpackButton = CreateFrame("Button", nil, BagsBar)
+function MicroMenu:Layout()
+    SocialsMicroButton:ClearAllPoints()
+    SocialsMicroButton:SetPoint("TOPLEFT",MicroMenu,"TOPLEFT",0,0)
+end
 SocialsMicroButton.native = true
 MainMenuBarBackpackButton.native = true
 MainMenuBarBackpackButton.count = CreateFrame("FontString",nil,MainMenuBarBackpackButton)
@@ -191,6 +195,26 @@ mount(MicroMenu.Social, socialSlot, true);
 mount(BagsBar.Backpack, bagSlot, true);
 drain();
 verifyDocked(true, false, true);
+owner.dispose();
+drain();
+verifyDocked(false);
+// A combat reload can expose one writable rail while the other is still protected.
+owner = addon.fork();
+loadstring("SocialsMicroButton.native = false")();
+lockToolbar(true);
+mount(MicroMenu.Social, socialSlot);
+mount(BagsBar.Backpack, bagSlot);
+drain();
+loadstring(`
+assert(SocialsMicroButton.points[1][2] == socialSlot and SocialsMicroButton:GetAlpha() == 0)
+assert(MainMenuBarBackpackButton.points[1][2] == BagsBar and MainMenuBarBackpackButton:GetAlpha() == 1)
+MicroMenu:Layout()
+`)();
+drain();
+loadstring("assert(SocialsMicroButton.points[1][2] == socialSlot, 'Late Blizzard layout displaced the toolbar')")();
+lockToolbar(false);
+drain();
+verifyDocked(true);
 owner.dispose();
 drain();
 verifyDocked(false);
