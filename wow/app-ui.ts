@@ -199,7 +199,7 @@ function stageWindow(state: WindowState) {
 }
 
 function navigateWindow(path: string): Result<void> {
-    if (!routeExists(path)) return fail("The window has no page at " + path);
+    if (!routeExists(path)) return fail("The window has no page at " + String(path));
     windowPath.value = path;
     return ok(undefined);
 }
