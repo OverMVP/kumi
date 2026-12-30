@@ -50,7 +50,9 @@ class Region {
     RegisterEvent(event: string) { this.events.add(event); return true; }
     UnregisterEvent(event: string) { return this.events.delete(event); }
     GetParent() { return this.parent; }
-    GetEffectiveScale() { return 1; }
+    scale = 1;
+    scaledRange = false;
+    GetEffectiveScale() { return this.scale; }
     IsForbidden() { return false; }
     IsProtected(): LuaMultiReturn<[boolean, boolean]> { return $multi(false, false); }
     HasScript() { return true; }
@@ -111,6 +113,7 @@ class Region {
     }
     sizeReads = 0;
     unmeasured = false;
+    GetHeight() { return this.axis(false)[1]; }
     GetSize(): LuaMultiReturn<[number, number]> {
         this.sizeReads++;
         if (this.unmeasured) error("Parent geometry not available yet");
@@ -159,7 +162,10 @@ class Region {
     EnableMouseWheel(enabled: boolean) { this.metrics.writes++; this.wheel = enabled; }
     SetScrollChild(child: Region) { this.metrics.writes++; this.scrollChild = child; }
     GetVerticalScroll() { return this.scroll; }
-    GetVerticalScrollRange() { return Math.max(0, (this.scrollChild?.axis(false)[1] ?? 0) - this.axis(false)[1]); }
+    GetVerticalScrollRange() {
+        const extent = Math.max(0, (this.scrollChild?.axis(false)[1] ?? 0) - this.axis(false)[1]);
+        return this.scaledRange ? extent * this.scale : extent;
+    }
     SetVerticalScroll(offset: number) { this.metrics.writes++; this.scroll = offset; }
 }
 
@@ -671,6 +677,19 @@ function scrolling() {
     check(scroll.GetVerticalScroll() === 30, "Native wheel advances the CSS scroll viewport");
     scroll.fire("OnMouseWheel", -1);
     check(scroll.GetVerticalScroll() === 35, "Native wheel clamps to current scroll range");
+    scroll.scale = 0.8;
+    scroll.fire("OnMouseWheel", -2);
+    check(scroll.GetVerticalScroll() === 35, "A scaled viewport reporting local pixels keeps its native range");
+    scroll.scaledRange = true;
+    scroll.fire("OnMouseWheel", 1);
+    check(scroll.GetVerticalScroll() === 5, "The return trip starts at the last logical row");
+    scroll.fire("OnMouseWheel", -2);
+    check(scroll.GetVerticalScroll() === 35, "The wheel can reach the last row in a scaled-down window");
+    scroll.scale = 1.25;
+    scroll.fire("OnMouseWheel", -2);
+    check(scroll.GetVerticalScroll() === 35, "Scaling up never creates a blank tail");
+    scroll.scale = 1;
+    scroll.scaledRange = false;
     second.value = 45;
     test.drain();
     check(scroll.scrollChild === content && scroll.GetVerticalScrollRange() === 45 && root.bounds().height === 28,
