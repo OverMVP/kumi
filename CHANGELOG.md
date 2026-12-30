@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.0
+
+- Set the duration of smooth wheel scrolling across your addon with `configureAnimations({ scrollDuration: () => 0.2 })`. The duration is in seconds and defaults to 0.14. Changes apply on the next wheel input. Set it to zero for instant scrolling. Reduced motion still takes precedence.
+- Fixed scrolling in scaled windows. The mouse wheel now reaches the last row in smaller windows and stops at the end of the list in larger ones.
+
 ## 1.9.2
 
 - Fixed missing micro menu and bag buttons after a UI reload in combat. Each toolbar can now restore its native buttons as soon as the client allows the whole row to move.
