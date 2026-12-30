@@ -21,6 +21,21 @@ export interface ScrollViewHost {
     reduceMotion?(this: void): boolean;
 }
 
+// Some hosts report the extent after applying the frame scale, while
+// SetVerticalScroll and OnVerticalScroll use the scroll child's local units.
+// Only undo that conversion when both the measured height and the scale agree.
+function readRange(viewport: FrameMap["ScrollFrame"], content?: Frame) {
+    const range = reveal(viewport.GetVerticalScrollRange());
+    if (content === undefined || range === undefined || range <= 0) return range;
+    const scale = reveal(viewport.GetEffectiveScale());
+    if (scale === undefined || scale === 1 || scale <= 0) return range;
+    const total = reveal(content.GetHeight());
+    const height = reveal(viewport.GetHeight());
+    if (total === undefined || height === undefined || total <= height || height <= 0) return range;
+    const logical = total - height;
+    return Math.abs(range - logical) > 1 && Math.abs(range - logical * scale) < 1 ? logical : range;
+}
+
 function createDefaultArea(parent: Frame, scope: Lifetime, layoutOwnsWidth: boolean, smooth: boolean | undefined,
     reduceMotion: ScrollViewHost["reduceMotion"]) {
     const viewport = createFrame("ScrollFrame", undefined, parent);
@@ -32,7 +47,7 @@ function createDefaultArea(parent: Frame, scope: Lifetime, layoutOwnsWidth: bool
         if (available !== undefined) content.SetWidth(Math.max(1, available));
     });
     const motion = createScrollMotion(scope, { smooth, reduceMotion,
-        readOffset: () => reveal(viewport.GetVerticalScroll()), readRange: () => reveal(viewport.GetVerticalScrollRange()),
+        readOffset: () => reveal(viewport.GetVerticalScroll()), readRange: () => readRange(viewport, content),
         applyOffset: offset => { viewport.SetVerticalScroll(offset); },
     });
     viewport.EnableMouseWheel(true);
@@ -61,7 +76,7 @@ export function watchScrollRange(this: void, frame: ScrollArea, scope: Lifetime,
     function sync(this: void) {
         const wheelAllowed = wheelEnabled?.() !== false;
         const updated = scope.protect(() => {
-            const limit = reveal(frame.GetVerticalScrollRange());
+            const limit = readRange(frame, frame.content);
             if (limit === undefined || !Number.isFinite(limit)) return;
             const offset = reveal(frame.GetVerticalScroll());
             if (offset !== undefined && offset > limit) setScrollOffset(frame, limit);
