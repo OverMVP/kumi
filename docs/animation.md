@@ -105,6 +105,20 @@ For a fixed row of toolbar buttons, `useStaggeredReveal` takes an open-state rea
 
 Prefer alpha effects for text. Scaling a font string stretches the glyphs.
 
+## Wheel scrolling
+
+Enable `smoothScroll` in the app theme or use `smooth` on a viewport. Supply a duration in seconds to tune the wheel animation for the whole application. The default is 0.14 seconds. A duration of zero makes scrolling immediate.
+
+```ts
+import { configureAnimations } from "@kumi/animation";
+import { ref } from "@kumi/state";
+
+const duration = ref(0.2);
+configureAnimations({ scrollDuration: () => duration.value });
+```
+
+Changing the ref affects the next wheel input, including in an already mounted viewport. The current movement keeps its timing. Each wheel notch still moves 30 logical pixels. Reduced motion takes precedence. If the app already configures `motion`, pass both readers in the same call.
+
 ## Reduced motion
 
 Set the app preference through `configureAnimations` in `@kumi/animation`. Its `motion` reader returns `"reduced"` or `"full"`. A specific `useAnimation` call can supply its own `motion` reader.

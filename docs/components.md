@@ -319,7 +319,7 @@ The [starter slider](../templates/addon/src/shared/ui/Slider.tsx) wraps a range 
 
 ### Smooth scrolling
 
-`smoothScroll` in the app theme enables smooth wheel movement in default viewports. An individual `scrollview` can override it with `smooth` or `smooth={false}`. CSS scroll boxes follow the theme and Reduce Motion settings.
+`smoothScroll` in the app theme enables smooth wheel movement in default viewports. An individual `scrollview` can override it with `smooth` or `smooth={false}`. CSS scroll boxes follow the theme and Reduce Motion settings. [Configure the wheel duration](animation.md#wheel-scrolling) to adjust the timing without changing the distance per notch.
 
 ### Smooth progress bars
 

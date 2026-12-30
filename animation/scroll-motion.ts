@@ -1,6 +1,6 @@
 import { hostFrames } from "../src/frame-scheduler";
 import { easeProgress } from "./ease";
-import { isReducedMotion } from "./motion-policy";
+import { isReducedMotion, scrollDuration } from "./motion-policy";
 import type { RuntimeScope } from "../src/runtime";
 import { clamp, isFiniteNumber } from "../utils/number";
 
@@ -16,11 +16,11 @@ interface ScrollRun {
     readonly from: number;
     readonly target: number;
     readonly started: number;
+    readonly durationMs: number;
     applied: number;
 }
 
 const wheelStep = 30;
-const durationMs = 140;
 
 /** Share wheel motion between native ScrollFrames and JSX clipping viewports. */
 export function createScrollMotion(this: void, scope: RuntimeScope, options: ScrollMotionOptions) {
@@ -62,7 +62,7 @@ export function createScrollMotion(this: void, scope: RuntimeScope, options: Scr
         const range = options.readRange();
         if (current !== active.applied || !isFiniteNumber(range)) { run = undefined; return; }
         const now = frames.nowMs?.();
-        const progress = reduced() || !isFiniteNumber(now) || now < active.started ? 1 : (now - active.started) / durationMs;
+        const progress = reduced() || !isFiniteNumber(now) || now < active.started ? 1 : (now - active.started) / active.durationMs;
         const limit = Math.max(0, range);
         const target = clamp(active.target, 0, limit);
         const next = clamp(active.from + (target - active.from) * easeProgress("out", progress), 0, limit);
@@ -87,9 +87,11 @@ export function createScrollMotion(this: void, scope: RuntimeScope, options: Scr
         const target = clamp(destination - delta * wheelStep, 0, limit);
         const now = frames.nowMs?.();
         if (options.smooth !== true || reduced() || !isFiniteNumber(now) || range <= 0) { setOffset(target); return; }
+        const duration = scrollDuration();
+        if (!isFiniteNumber(duration) || duration <= 0) { setOffset(target); return; }
         if (target === active?.target) return;
         if (target === current) { cancel(); return; }
-        run = { from: current, target, started: now, applied: current };
+        run = { from: current, target, started: now, durationMs: duration * 1000, applied: current };
         frames.queue(job, step, { label: "Wheel scroll" });
     }
 
