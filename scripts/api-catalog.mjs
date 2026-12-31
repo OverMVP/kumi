@@ -9,6 +9,8 @@ const course = "tests/wow-mock/course.lua";
 const cases = [
     ["@kumi/core", "useFrameJob", "tests/lua/bag-containers.ts", "Two refreshes in one frame read and paint the backpack once"],
     ["@kumi/wow", "readBagContainerDelta", "tests/lua/bag-containers.ts", "An unchanged backpack is checked again without repainting"],
+    ["@kumi/wow", "useAuraPreparation AuraPreparationGroup AuraPreparationOptions", "tests/lua/aura-preparation.ts", "One wake-up per preparation group"],
+    ["kumi/ui", "useAuraList useAuraListProfile", "tests/lua/aura-preparation.ts", "All raid lists share the profile reads and finish"],
     ["@kumi/state", "defineStore computed ref", starter, "Hide the list"],
     ["@kumi/form", "useForm", starter, "Blank name must stay a draft"],
     ["@kumi/search", "createSearchIndex useSearch", starter, "Enter should flush the pending alias query"],

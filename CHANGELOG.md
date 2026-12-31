@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Share one frame budget across related aura lists with `useAuraPreparation` from `@kumi/wow`. Pass the group to `useAuraListProfile` or to a standalone `useAuraList`. Kumi pauses native construction during combat, resumes on unlock and cancels pending steps when a list unmounts. Existing lists keep their current timing unless they opt in.
+
 ## 1.10.0
 
 - Set the duration of smooth wheel scrolling across your addon with `configureAnimations({ scrollDuration: () => 0.2 })`. The duration is in seconds and defaults to 0.14. Changes apply on the next wheel input. Set it to zero for instant scrolling. Reduced motion still takes precedence.

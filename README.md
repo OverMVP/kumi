@@ -85,7 +85,7 @@ const driver = createNameplatesDriver(adapter, {
 
 When eight enemies appear together, the frame scheduler can attach two plates per frame. Each stock plate stays visible until its replacement appears. A health change updates the bar in place. When an enemy leaves, the driver returns its slot to the pool.
 
-**Kumi Forever** uses the same components with custom renderers for its health, cast and aura displays.
+**Kumi Forever** uses the same components with custom renderers for its health, cast and aura displays. Its nameplates share one [aura preparation group](docs/wow-api.md#preparing-many-aura-lists) to spread native button setup across frames. The [party frame example](examples/PartyAuras.tsx) shows how two aura profiles can share a budget.
 
 ### Extend a HUD with a plugin
 

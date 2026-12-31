@@ -133,6 +133,8 @@ Unused time stays available to subsequent jobs. A callback must yield between it
 
 ## Preparing repeated views
 
+For native auras, use [one preparation group](wow-api.md#preparing-many-aura-lists) per related set of lists. The SDK owns the frame job, combat wake-up and cancellation. Keep the choice of spare unit slots in the addon.
+
 A large pool can prepare slots over multiple frames. Share the preparation queue across slots with the same lifetime. See [the queue](../src/preparation-queue.ts) for the adapter contract.
 
 The default limit is one distinct step per scheduler pass. The deadline can stop a pass sooner. Returning `true` keeps a step for the next pass. Scheduling the same function twice shares one entry. Use its cancellation callback to retire it. `cancel()` clears the queue and `pending()` counts outstanding entries. Scope disposal cancels everything.
