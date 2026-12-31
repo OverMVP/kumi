@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.11.0
 
 - Share one frame budget across related aura lists with `useAuraPreparation` from `@kumi/wow`. Pass the group to `useAuraListProfile` or to a standalone `useAuraList`. Kumi pauses native construction during combat, resumes on unlock and cancels pending steps when a list unmounts. Existing lists keep their current timing unless they opt in.
+- `requestPhysicalBagSort` now checks bags and the character bank without building inventory snapshots. It still returns a failure if an item is locked or the client cannot confirm its state.
 
 ## 1.10.0
 
