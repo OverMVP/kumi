@@ -132,6 +132,22 @@ function bagSize(this: void, bag: number): number | undefined {
     return Math.min(size, last - last % 4 + 4);
 }
 
+/** @internal Called inside the sort request's protected boundary. No presentation snapshot is needed. */
+export function checkBagSortSlots(this: void, bag: number): Result<void> {
+    const size = bagSize(bag);
+    if (size === undefined) return fail("A container is unavailable.");
+    for (let slot = 1; slot <= size; slot++) {
+        const raw = api.C_Container.GetContainerItemInfo(bag, slot);
+        if (isSecret(raw)) return fail("Wait for the current inventory changes to finish.");
+        if (raw === undefined) continue;
+        const item = revealTable(raw);
+        const id = reveal(item?.itemID);
+        if (typeof id !== "number" || id <= 0 || !whole(id) || reveal(item?.isLocked) !== false)
+            return fail("Wait for the current inventory changes to finish.");
+    }
+    return ok(undefined);
+}
+
 /** Read one physical slot immediately before a slot operation. */
 export function readBagSlot(this: void, bag: number, slot: number): Result<BagSlot> {
     if (!whole(bag) || !whole(slot) || slot < 1) return fail("Invalid bag slot");

@@ -372,7 +372,32 @@ For a pool of identical lists, keep each list bound to its original host for its
 
 - `onPrepared()` signals completed native registration, including idle warmup. Use `onReady(display)` to hand off visibility from the stock UI. Reset pool readiness on `onRelease()`.
 - `groupKeys()` can select an immutable key array when capabilities change. Reuse its identity. A different array retires the previous registration when unlocked. Use plan rules for temporary visibility changes.
-- `scheduleInitialization(step, live, optionalWork)` may prioritize live work. The optional third getter identifies subsequent group registrations. Each registration runs synchronously, including any batch of button initializers the client requests.
+- Use a [preparation group](#preparing-many-aura-lists) to spread construction across frames. An existing custom `scheduleInitialization(step, live, optionalWork)` takes precedence for that list. Its third getter identifies subsequent group registrations.
+
+### Preparing many aura lists
+
+Call `useAuraPreparation` from `@kumi/wow` once in a store or parent setup that outlives its rows. Pass that same group to one or more profiles from `kumi/ui`, as in the [party frame example](../examples/PartyAuras.tsx). A standalone list can take `preparation` directly. Lists without a group or custom scheduler still initialize synchronously when unlocked.
+
+```ts
+import { useAuraPreparation } from "@kumi/wow";
+import { useAuraList, useAuraListProfile } from "kumi/ui";
+
+// Parent setup. Both layouts spend the same budget.
+const preparation = useAuraPreparation({ label: "Party auras" });
+const buffs = useAuraListProfile({ ...buffOptions, preparation });
+const debuffs = useAuraListProfile({ ...debuffOptions, preparation });
+
+// Row setup. Each profile supplies its own button template.
+const unit = () => member.present.value ? member.token : undefined;
+const enabled = () => unit() !== undefined;
+const prepareEmptySlot = () => member.token === "party1";
+const helpful = useAuraList({ profile: buffs, unit, enabled, prepareEmptySlot });
+const harmful = useAuraList({ profile: debuffs, unit, enabled, prepareEmptySlot });
+```
+
+Bind each list to its own host. When the unit is absent, `prepareEmptySlot` allows dormant buttons to be created without reading a unit's auras. Live primary groups normally go first, followed by additional live groups and then spare slots. Use `prioritizeLive: false` for one ordered scan of a large roster. The default `limit` is one distinct list per scheduler pass. The frame deadline can end a pass earlier. A single native registration runs to completion, including all button initializers requested by the client.
+
+Kumi pauses construction in combat. Use a reactive `enabled` getter on the preparation group to pause the whole pool during transitions. Both gates reopen automatically. A list can still reuse a prepared container in combat. Unbinding a host drops its pending steps. Disposing the group owner cancels the remaining work. For a pool that can use spare startup passes, set `warmup: true`. Read `preparation.pending()` in diagnostics to count unfinished lists.
 
 ### Sharing aura profiles
 

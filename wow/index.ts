@@ -105,6 +105,7 @@ export { createClassColorLookup, readClassColor, type ClassColorLookup } from ".
 export { bindAuraDispelTexture, bindAuraShownAnimation, prepareAuraAnimation, clearAuraAnimation, type PreparedAuraAnimation, configureAuraMouse } from "./aura-button";
 export type { AuraDispelColorMap, AuraDispelTextureOptions, AuraTooltipMode } from "./aura-button";
 export { createAuraContainer, readProcessedAuraTypes } from "./aura-container";
+export { useAuraPreparation, type AuraPreparationGroup, type AuraPreparationOptions } from "./aura-preparation";
 export { mountAuraButton, prepareAuraButton, type AuraButtonLayout, type AuraButtonRegions } from "./aura-view";
 export { bindAuraDurationText, bindAuraStackText, setAuraCountdownFormat, type AuraDurationTextOptions, type AuraStackTextOptions } from "./aura-countdown";
 export { createAuraSlot, type AuraSlot, type AuraSlotOptions } from "./aura-slot";
