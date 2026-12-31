@@ -9,7 +9,7 @@ declare function calls(this: void, action: string): number;
 
 loadstring(`
     local state = { merchant = true, quantity = 2, id = 100, guid = "first", refund = 0, family = 0 }
-    local count = { sale = 0, bags = 0, bank = 0, pickup = 0 }
+    local count = { sale = 0, bags = 0, bank = 0, pickup = 0, quest = 0 }
     local secret = {}
     function mockState(key, value)
         state[key] = value
@@ -39,7 +39,7 @@ loadstring(`
         GetItemIDs = function() return { [16] = state.id } end,
     }
     C_Container = {
-        GetContainerNumSlots = function() return 1 end,
+        GetContainerNumSlots = function() if not state.missing then return 1 end end,
         GetContainerNumFreeSlots = function() return 0, state.family end,
         GetBagName = function() return "Bag" end,
         GetBackpackSellJunkDisabled = function() return state.exclude == true end,
@@ -47,14 +47,18 @@ loadstring(`
         PickupContainerItem = function(bag, slot) assert(bag == 0 and slot == 1); count.pickup = count.pickup + 1 end,
         GetContainerItemInfo = function(bag)
             if bag ~= 0 then return end
+            if state.readError then error("slot changed") end
             if state.opaque then return secret end
+            if state.secretLock then return { itemID = state.id, isLocked = secret } end
+            if state.secretId then return { itemID = secret, isLocked = false } end
+            if state.noLock then return { itemID = state.id } end
             if state.quantity ~= 0 then
                 return { itemID = state.id, itemName = "Cloth scraps", hyperlink = "link", stackCount = state.quantity,
                     quality = 0, isLocked = state.locked == true, hasNoValue = false }
             end
         end,
         GetContainerItemPurchaseInfo = function() if state.refund > 0 then return { refundSeconds = state.refund } end end,
-        GetContainerItemQuestInfo = function() return { isQuestItem = state.quest == true } end,
+        GetContainerItemQuestInfo = function() count.quest = count.quest + 1; return { isQuestItem = state.quest == true } end,
         UseContainerItem = function(bag, slot)
             assert(bag == 0 and slot == 1 and state.merchant and not state.combat and not state.cursor)
             count.sale = count.sale + 1
@@ -77,6 +81,13 @@ check(requestPhysicalBagSort("bank").ok && calls("bank") === 1, "Personal bank u
 mockState("locked", true);
 check(!requestPhysicalBagSort("bags").ok && calls("bags") === 1, "Pending item changes defer sorting");
 mockState("locked", false);
+for (const state of ["opaque", "secretLock", "secretId", "noLock", "missing", "cursor", "combat", "readError"]) {
+    mockState(state, true);
+    check(!requestPhysicalBagSort("bags").ok && calls("bags") === 1, "Do not sort when blocked by " + state);
+    mockState(state, false);
+}
+check(requestPhysicalBagSort("bags").ok && calls("bags") === 2, "A fresh request can recover from a failed read");
+check(calls("quest") === 0, "Sort checks do not read display metadata");
 
 const initial = readBagVendorOffer(0, 1, true);
 if (!initial.ok || initial.value === undefined) error("Readable unprotected junk should have a quote");

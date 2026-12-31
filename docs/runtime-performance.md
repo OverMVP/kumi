@@ -62,6 +62,8 @@ Keep one prior snapshot per bag ID. [The backpack example](../examples/backpack.
 
 An unavailable container returns a successful `undefined`. An inaccessible slot has kind `"unavailable"`. Revalidate a live slot before an operation with `readBagSlot`. Cooldowns change independently and remain available through `readBagSlotCooldown`.
 
+`requestPhysicalBagSort` checks the current container sizes, item identities and locks before invoking the native sort. It does not construct an inventory snapshot or fetch display metadata. Follow the client's bag updates to refresh the affected containers with `readBagContainerDelta`. The [sort benchmark](../tests/lua/bag-sort-bench.ts) counts native reads and measures the Lua preflight with mocked containers.
+
 The example commits the snapshot after a successful paint. If the callback returns a `Failure`, the job reports it and retains the previous snapshot. A subsequent request retries the paint. There is no automatic retry loop. [The Lua fixture](../tests/lua/bag-containers.ts) covers repeated requests, cancellation, failure, unchanged items and disposal.
 
 For archive writes see [incremental saves](stores.md#incremental-saves). For a plain readable Lua record, `forEachRecordEntry` from `@kumi/wow` traverses raw key/value pairs without building a key list. Order is unspecified. Do not insert keys during traversal. Use a snapshot if callbacks need to mutate the key set.
