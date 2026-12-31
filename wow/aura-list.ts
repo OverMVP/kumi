@@ -4,6 +4,7 @@ import { ref, shallowRef } from "../src/reactivity";
 import { computed, currentScope, watchEffect } from "../src/reactive-scope";
 import { isCombatLocked } from "./frame-access";
 import { useCombat, onCleanup } from "./hooks";
+import { auraScheduler, type AuraPreparationGroup } from "./aura-preparation";
 import {
     createAuraContainer,
     type AuraButton,
@@ -58,6 +59,9 @@ export interface AuraListOptions {
     destination?(this: void): Frame | undefined;
     onPrepared?(this: void): void;
     readonly liveFlowWidth?: boolean;
+    /** Share one frame budget for native construction. Omit for synchronous setup. */
+    readonly preparation?: AuraPreparationGroup;
+    /** Custom scheduling overrides the preparation group for this list. */
     readonly scheduleInitialization?: AuraInitializationScheduler;
     prepareEmptySlot?(this: void): boolean;
     layout(this: void): AuraListLayout;
@@ -73,7 +77,7 @@ export interface AuraListOptions {
     onReady?(this: void, display?: AuraContainer): void;
     onLayoutApplied?(this: void): void;
 }
-type ProfileFields = "keys" | "baseSize" | "layout" | "placement" | "plan" | "sort" | "groupKeys";
+type ProfileFields = "keys" | "baseSize" | "layout" | "placement" | "plan" | "sort" | "groupKeys" | "preparation";
 export type AuraListProfile = Pick<AuraListOptions, ProfileFields> & {
     readonly template?: AuraListOptions["initialize"];
 };
@@ -105,7 +109,7 @@ export function useAuraListProfile<T extends AuraListOptions["initialize"] | und
     return {
         keys: input.keys, baseSize: input.baseSize, sort: input.sort, groupKeys,
         plan: sharedValue(input.plan), layout: sharedValue(input.layout), placement: sharedValue(input.placement),
-        template: input.template as T,
+        preparation: input.preparation, template: input.template as T,
     };
 }
 
@@ -135,7 +139,14 @@ export function useAuraList(this: void, options: AuraListOptions | ProfileBindin
     const scope = currentScope();
     const combat = useCombat();
     const suspended = ref(false);
-    const initialized = options.scheduleInitialization === undefined ? undefined : ref(0);
+    const preparation = options.scheduleInitialization === undefined ? profile.preparation : undefined;
+    const schedule = preparation === undefined ? options.scheduleInitialization : auraScheduler(preparation);
+    const initialized = schedule === undefined ? undefined : ref(0);
+    const unitBinding = options.unit;
+    // An enabled pool slot can still be waiting for its first unit.
+    const live = preparation !== undefined && options.prepareEmptySlot !== undefined && typeof unitBinding !== "string"
+        ? () => unitBinding() !== undefined
+        : options.enabled;
     let keys = profile.keys as OwnedReadonlyArray<string>;
     const host = shallowRef<Frame | undefined>(undefined);
     let attached: Frame | undefined;
@@ -228,7 +239,6 @@ export function useAuraList(this: void, options: AuraListOptions | ProfileBindin
     function initialize(parent: Frame, plan: AuraListPlan, layout: AuraListLayout, place: AuraListPlacement) {
         const { rules, limits, newLines, sortRevision } = plan;
         const { gap, rowGap, lineWidth, maxFrameCount } = auraFlow(layout, profile.baseSize);
-        const schedule = options.scheduleInitialization;
         let prepared: AuraContainer | undefined;
 
         function finish(container: AuraContainer) {
@@ -269,7 +279,7 @@ export function useAuraList(this: void, options: AuraListOptions | ProfileBindin
                               finish(prepared);
                               if (initialized !== undefined) initialized.value++;
                           };
-                          cancelInitialization = schedule(pendingStep, options.enabled, optionalWork);
+                          cancelInitialization = schedule(pendingStep, live, optionalWork);
                           return cancelBuild;
                       },
             onBuildFailure: (failure) => {
@@ -390,23 +400,39 @@ export function useAuraList(this: void, options: AuraListOptions | ProfileBindin
         const parent = host.value;
         if (parent === undefined || failed) return;
         const requested = profile.groupKeys?.() as OwnedReadonlyArray<string> | undefined;
-        if (requested !== undefined && requested !== keys && !(isCombatLocked() && combat.value)) {
+        if (requested !== undefined && requested !== keys &&
+            ((display === undefined && building === undefined) || !(isCombatLocked() && combat.value))) {
             if (display !== undefined || building !== undefined) release();
             keys = requested;
         }
-        if (keys.length === 0) return;
+        if (keys.length === 0) {
+            cancelBuild();
+            return;
+        }
         const enabled = options.enabled();
-        const unit = typeof options.unit === "string" ? options.unit : options.unit();
+        const unit = typeof unitBinding === "string" ? unitBinding : unitBinding();
         const canPrepare = unit === undefined ? options.prepareEmptySlot?.() === true : enabled;
         if (building !== undefined) {
             if (!canPrepare) cancelBuild();
             else if (pendingStep !== undefined)
-                cancelInitialization ??= options.scheduleInitialization?.(pendingStep, options.enabled, optionalWork);
+                cancelInitialization ??= schedule?.(pendingStep, live, optionalWork);
             return;
         }
-        if (!canPrepare && display === undefined) {
-            cancelBuild();
-            return;
+        if (display === undefined) {
+            if (!canPrepare) {
+                cancelBuild();
+                return;
+            }
+            // A preparation group retains the request through combat. Leave the first
+            // plan and layout reads to its budgeted step, using the latest unit.
+            if (preparation === undefined && isCombatLocked() && combat.value) return;
+            if (!allowInitialization && schedule !== undefined) {
+                cancelInitialization ??= schedule(() => {
+                    cancelInitialization = undefined;
+                    sync(true);
+                }, live);
+                return;
+            }
         }
         const shown = enabled && options.visible?.() !== false && unit !== undefined;
         const keepEmpty = options.keepEmpty?.() === true;
@@ -423,16 +449,7 @@ export function useAuraList(this: void, options: AuraListOptions | ProfileBindin
         const owner = options.owner?.() ?? 0;
         const layout = profile.layout();
         const place = profile.placement();
-        if (display === undefined && canPrepare && !(isCombatLocked() && combat.value)) {
-            if (!allowInitialization && options.scheduleInitialization !== undefined) {
-                cancelInitialization ??= options.scheduleInitialization(() => {
-                    cancelInitialization = undefined;
-                    sync(true);
-                }, options.enabled);
-                return;
-            }
-            initialize(parent, plan, layout, place);
-        }
+        if (display === undefined) initialize(parent, plan, layout, place);
         const container = display;
         if (container === undefined || appliedPlan === undefined) return;
         if (shown && options.destination !== undefined) {
